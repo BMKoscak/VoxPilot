@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net9.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>VoxPilot-Setup</AssemblyName>
+    <RootNamespace>VoxPilotInstaller</RootNamespace>
+    <ApplicationIcon>..\desktop\Assets\voxpilot.ico</ApplicationIcon>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <PublishSingleFile>true</PublishSingleFile>
+    <SelfContained>false</SelfContained>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <Version>2.5.0</Version>
+    <Product>VoxPilot Voice OS Setup</Product>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="..\desktop\Assets\voxpilot.png" Link="Assets\voxpilot.png" />
+    <Resource Include="..\desktop\Assets\voxpilot.ico" Link="Assets\voxpilot.ico" />
+    <EmbeddedResource Include="payload.zip" />
+  </ItemGroup>
+</Project>

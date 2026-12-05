@@ -1,0 +1,302 @@
+<Window x:Class="VoxPilot.Views.TopVoiceBarWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="VoxPilot Voice Access Bar"
+        Icon="pack://application:,,,/Assets/voxpilot.ico"
+        Height="52"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        Topmost="True"
+        ShowInTaskbar="False"
+        ResizeMode="NoResize">
+
+    <Window.Resources>
+        <!-- Modern Frosted Glass Chip Button with Smooth Hover Scale & Specular Glow -->
+        <Style x:Key="GlassChipButton" TargetType="Button">
+            <Setter Property="Background" Value="#26FFFFFF" />
+            <Setter Property="Foreground" Value="#F8FAFC" />
+            <Setter Property="BorderBrush" Value="#30FFFFFF" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="11,5" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="RenderTransformOrigin" Value="0.5,0.5" />
+            <Setter Property="RenderTransform">
+                <Setter.Value>
+                    <ScaleTransform ScaleX="1" ScaleY="1" />
+                </Setter.Value>
+            </Setter>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="15"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleX)" To="1.045" Duration="0:0:0.14" />
+                                            <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)" To="1.045" Duration="0:0:0.14" />
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleX)" To="1.0" Duration="0:0:0.16" />
+                                            <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)" To="1.0" Duration="0:0:0.16" />
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.ExitActions>
+                                <Setter TargetName="Bd" Property="Background" Value="#3D38BDF8" />
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="#9938BDF8" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Continuous Breathing Halo Animation for Active Mic Pill -->
+        <Storyboard x:Key="BreathingHaloStoryboard" RepeatBehavior="Forever" AutoReverse="True">
+            <DoubleAnimation Storyboard.TargetName="MicGlowHalo"
+                             Storyboard.TargetProperty="Opacity"
+                             From="0.22" To="0.72"
+                             Duration="0:0:1.6" />
+        </Storyboard>
+    </Window.Resources>
+
+    <Grid x:Name="RootSlideContainer" RenderTransformOrigin="0.5,0">
+        <Grid.RenderTransform>
+            <TranslateTransform x:Name="EntranceTranslate" Y="-48" />
+        </Grid.RenderTransform>
+
+        <Border x:Name="BarChrome"
+                Background="#540A101C"
+                BorderBrush="#48FFFFFF"
+                BorderThickness="0,0,0,1"
+                Padding="16,0">
+            <Grid VerticalAlignment="Center" Height="48">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <!-- Specular Top Glass Sheen Line -->
+                <Rectangle Grid.ColumnSpan="3"
+                           Height="1"
+                           VerticalAlignment="Top"
+                           IsHitTestVisible="False">
+                    <Rectangle.Fill>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                            <GradientStop Color="#00FFFFFF" Offset="0.0" />
+                            <GradientStop Color="#55FFFFFF" Offset="0.5" />
+                            <GradientStop Color="#00FFFFFF" Offset="1.0" />
+                        </LinearGradientBrush>
+                    </Rectangle.Fill>
+                </Rectangle>
+
+                <!-- LEFT CLUSTER: Official Logo + Luminous Mic Orb Pill + 7-Bar Spectrum + Smart Context Chip -->
+                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                    <!-- Official VoxPilot Glass Logo -->
+                    <Border Width="32" Height="32" CornerRadius="9" Margin="0,0,10,0" VerticalAlignment="Center">
+                        <Border.Effect>
+                            <DropShadowEffect Color="#38BDF8" BlurRadius="12" ShadowDepth="0" Opacity="0.45" />
+                        </Border.Effect>
+                        <Image Source="pack://application:,,,/Assets/voxpilot.png"
+                               Width="30" Height="30"
+                               RenderOptions.BitmapScalingMode="HighQuality" />
+                    </Border>
+
+                    <!-- Luminous Breathing Mic Pill -->
+                    <Grid VerticalAlignment="Center">
+                        <Border x:Name="MicGlowHalo"
+                                Background="#10B981"
+                                CornerRadius="18"
+                                Margin="-3"
+                                Opacity="0.45"
+                                IsHitTestVisible="False">
+                            <Border.Effect>
+                                <BlurEffect Radius="10" />
+                            </Border.Effect>
+                        </Border>
+
+                        <Button x:Name="BtnMicPill"
+                                Click="BtnMicPill_Click"
+                                MouseRightButtonUp="BtnMicPill_RightClick"
+                                Cursor="Hand"
+                                Focusable="False"
+                                ToolTip="Left-click: Toggle Listening / Standby (Ctrl+Shift+Space) • Right-click: Turn Mic Off">
+                            <Button.Template>
+                                <ControlTemplate TargetType="Button">
+                                    <Border Background="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}"
+                                            BorderBrush="#66FFFFFF"
+                                            BorderThickness="1"
+                                            CornerRadius="16"
+                                            Padding="12,5">
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Ellipse Width="8" Height="8" Fill="White" Margin="0,0,7,0" />
+                                            <TextBlock Text="{TemplateBinding Content}"
+                                                       Foreground="White"
+                                                       FontWeight="Bold"
+                                                       FontSize="12.5" />
+                                        </StackPanel>
+                                    </Border>
+                                </ControlTemplate>
+                            </Button.Template>
+                        </Button>
+                    </Grid>
+
+                    <!-- 7-Bar Smooth Gradient Audio Spectrum Capsule -->
+                    <Border x:Name="WaveCapsule"
+                            Background="#22FFFFFF"
+                            BorderBrush="#2EFFFFFF"
+                            BorderThickness="1"
+                            CornerRadius="14"
+                            Padding="9,5"
+                            Margin="9,0,0,0"
+                            Height="30">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Rectangle x:Name="Wave1" Width="3" Height="5" RadiusX="1.5" RadiusY="1.5" Margin="1.4,0" VerticalAlignment="Center" />
+                            <Rectangle x:Name="Wave2" Width="3" Height="8" RadiusX="1.5" RadiusY="1.5" Margin="1.4,0" VerticalAlignment="Center" />
+                            <Rectangle x:Name="Wave3" Width="3" Height="13" RadiusX="1.5" RadiusY="1.5" Margin="1.4,0" VerticalAlignment="Center" />
+                            <Rectangle x:Name="Wave4" Width="3" Height="16" RadiusX="1.5" RadiusY="1.5" Margin="1.4,0" VerticalAlignment="Center" />
+                            <Rectangle x:Name="Wave5" Width="3" Height="12" RadiusX="1.5" RadiusY="1.5" Margin="1.4,0" VerticalAlignment="Center" />
+                            <Rectangle x:Name="Wave6" Width="3" Height="8" RadiusX="1.5" RadiusY="1.5" Margin="1.4,0" VerticalAlignment="Center" />
+                            <Rectangle x:Name="Wave7" Width="3" Height="5" RadiusX="1.5" RadiusY="1.5" Margin="1.4,0" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Smart Context Chip -->
+                    <Button x:Name="BtnContextChip"
+                            Style="{StaticResource GlassChipButton}"
+                            Margin="9,0,0,0"
+                            Click="BtnContextChip_Click"
+                            ToolTip="Smart Context Inspector • Click to cycle Auto / Dictation-Only / Command-Only">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Ellipse x:Name="ContextDot" Width="8" Height="8" Fill="#38BDF8" Margin="0,0,6,0" />
+                            <TextBlock x:Name="TxtContextChip" Text="Auto • Controlling Desktop" />
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+
+                <!-- CENTER FROSTED TRANSCRIPT CAPSULE WITH ANIMATED TEXT TRANSITION -->
+                <Border x:Name="CenterTranscriptCapsule"
+                        Grid.Column="1"
+                        Background="#1EFFFFFF"
+                        BorderBrush="#2EFFFFFF"
+                        BorderThickness="1"
+                        CornerRadius="16"
+                        Margin="12,7"
+                        Padding="15,0"
+                        ClipToBounds="True"
+                        VerticalAlignment="Stretch">
+                    <Grid VerticalAlignment="Center">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="TxtPromptBadge"
+                                   Grid.Column="0"
+                                   Text="LIVE"
+                                   Foreground="#38BDF8"
+                                   FontWeight="Bold"
+                                   FontSize="10.5"
+                                   VerticalAlignment="Center"
+                                   Margin="0,0,10,0" />
+                        <TextBlock x:Name="TxtLiveBanner"
+                                   Grid.Column="1"
+                                   Text="Ready — click any input to dictate automatically, or say &quot;Open ...&quot;, &quot;Show numbers&quot;, or &quot;Standby&quot;"
+                                   FontSize="12.5"
+                                   FontWeight="Medium"
+                                   TextTrimming="CharacterEllipsis"
+                                   VerticalAlignment="Center">
+                            <TextBlock.RenderTransform>
+                                <TranslateTransform x:Name="BannerSlide" Y="0" />
+                            </TextBlock.RenderTransform>
+                        </TextBlock>
+                        <TextBlock x:Name="TxtLatencyTag"
+                                   Grid.Column="2"
+                                   Text=""
+                                   Opacity="0.65"
+                                   FontSize="11"
+                                   Margin="10,0,0,0"
+                                   VerticalAlignment="Center" />
+                    </Grid>
+                </Border>
+
+                <!-- RIGHT GLASS ACTION PILLS -->
+                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="BtnNumbers"
+                            Style="{StaticResource GlassChipButton}"
+                            Content="# Numbers"
+                            Margin="0,0,6,0"
+                            Click="BtnNumbers_Click"
+                            ToolTip="Show clickable UI numbers on active window (Ctrl+Shift+G)" />
+
+                    <Button x:Name="BtnGrid"
+                            Style="{StaticResource GlassChipButton}"
+                            Content="⊞ Grid"
+                            Margin="0,0,6,0"
+                            Click="BtnGrid_Click"
+                            ToolTip="Show 9-zone mouse grid" />
+
+                    <Button x:Name="BtnAppsStudio"
+                            Style="{StaticResource GlassChipButton}"
+                            Content="Apps"
+                            Margin="0,0,6,0"
+                            Click="BtnAppsStudio_Click"
+                            ToolTip="Installed Apps &amp; Custom Voice Nicknames" />
+
+                    <Button x:Name="BtnLangQuick"
+                            Style="{StaticResource GlassChipButton}"
+                            Content="🌐 EN"
+                            Margin="0,0,6,0"
+                            Click="BtnLangQuick_Click"
+                            ToolTip="Active UI &amp; Voice Language (Auto-morphs when speaking in Auto-Detect mode!)" />
+
+                    <Button x:Name="BtnVoiceQuick"
+                            Style="{StaticResource GlassChipButton}"
+                            Content="🔊 Heart"
+                            Margin="0,0,6,0"
+                            Click="BtnVoiceQuick_Click"
+                            MouseRightButtonUp="BtnVoiceQuick_RightClick"
+                            ToolTip="Left-click: Human Talkback Voices • Right-click: Mute/Unmute" />
+
+                    <Button x:Name="BtnDockMode"
+                            Style="{StaticResource GlassChipButton}"
+                            Content="⤒ Docked"
+                            Margin="0,0,6,0"
+                            Click="BtnDockMode_Click"
+                            ToolTip="Toggle Full-Width Docked Bar vs Floating Dynamic Island Pill" />
+
+                    <Button x:Name="BtnOpenStudio"
+                            Style="{StaticResource GlassChipButton}"
+                            Content="✦ Studio"
+                            Margin="0,0,6,0"
+                            Click="BtnOpenStudio_Click"
+                            ToolTip="Open VoxPilot Glass Studio" />
+
+                    <Button x:Name="BtnMinimizeTray"
+                            Style="{StaticResource GlassChipButton}"
+                            Content="✕"
+                            Padding="9,5"
+                            Click="BtnMinimizeTray_Click"
+                            ToolTip="Minimize to System Tray" />
+                </StackPanel>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>

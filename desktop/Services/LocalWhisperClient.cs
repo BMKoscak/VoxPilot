@@ -1,0 +1,306 @@
+using System;
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.IO;
+using System.Text;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace VoxPilot.Services;
+
+public class WhisperTranscribeResult
+{
+    public string Text { get; set; } = "";
+    public string DetectedLanguage { get; set; } = "en";
+    public int LatencyMs { get; set; }
+    public string Engine { get; set; } = "whisper-tiny";
+    public bool Skipped { get; set; }
+}
+
+/// <summary>
+/// Manages the silent headless local ONNX Whisper worker over stdin/stdout pipes
+/// (and WinBridge.exe offline SAPI fallback when "windows-sapi" is selected).
+/// Zero HTTP ports, zero web browser.
+/// </summary>
+public class LocalWhisperClient : IDisposable
+{
+    private readonly string _projectRoot;
+    private Process? _workerProc;
+    private int _reqSeq;
+    private readonly ConcurrentDictionary<string, TaskCompletionSource<JsonElement>> _pending = new();
+    private bool _disposed;
+
+    public event Action<string, int>? OnModelStatus;
+
+    public LocalWhisperClient(string projectRoot)
+    {
+        _projectRoot = projectRoot;
+    }
+
+    public async Task StartAsync(string initialModelId = "whisper-tiny", bool ecoMode = true, string initialVoiceId = "af_heart")
+    {
+        EnsureProcessStarted();
+        if (initialModelId != "windows-sapi")
+        {
+            _ = LoadModelAsync(initialModelId, ecoMode, initialVoiceId);
+        }
+        else
+        {
+            _ = SendRequestAsync(new { cmd = "load_kokoro" }, TimeSpan.FromMinutes(3));
+        }
+        await Task.CompletedTask;
+    }
+
+    private void EnsureProcessStarted()
+    {
+        if (_workerProc != null && !_workerProc.HasExited) return;
+
+        string workerScript = Path.Combine(_projectRoot, "src", "whisper-worker.js");
+        var psi = new ProcessStartInfo
+        {
+            FileName = "node",
+            Arguments = $"\"{workerScript}\"",
+            WorkingDirectory = _projectRoot,
+            UseShellExecute = false,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            CreateNoWindow = true,
+            StandardInputEncoding = new UTF8Encoding(false),
+            StandardOutputEncoding = Encoding.UTF8
+        };
+
+        _workerProc = Process.Start(psi);
+        if (_workerProc == null) throw new InvalidOperationException("Could not start local Node ONNX Whisper worker.");
+
+        Task.Run(() => ReadStdoutLoopAsync(_workerProc));
+    }
+
+    private async Task ReadStdoutLoopAsync(Process proc)
+    {
+        try
+        {
+            while (!proc.HasExited)
+            {
+                string? line = await proc.StandardOutput.ReadLineAsync();
+                if (line == null) break;
+                line = line.Trim();
+                if (!line.StartsWith("{")) continue;
+
+                try
+                {
+                    using var doc = JsonDocument.Parse(line);
+                    var root = doc.RootElement.Clone();
+
+                    if (root.TryGetProperty("event", out var evProp))
+                    {
+                        string evName = evProp.GetString() ?? "";
+                        if (evName == "model_status")
+                        {
+                            string detail = root.TryGetProperty("detail", out var dp) ? (dp.GetString() ?? "") :
+                                            root.TryGetProperty("status", out var sp) ? (sp.GetString() ?? "") : "";
+                            int pct = root.TryGetProperty("progress", out var pp) && pp.TryGetInt32(out int pVal) ? pVal : 0;
+                            OnModelStatus?.Invoke(detail, pct);
+                        }
+                        continue;
+                    }
+
+                    if (root.TryGetProperty("id", out var idProp))
+                    {
+                        string id = idProp.GetString() ?? "";
+                        if (_pending.TryRemove(id, out var tcs))
+                        {
+                            tcs.TrySetResult(root);
+                        }
+                    }
+                }
+                catch { }
+            }
+        }
+        catch { }
+        finally
+        {
+            foreach (var kv in _pending)
+            {
+                kv.Value.TrySetCanceled();
+            }
+            _pending.Clear();
+        }
+    }
+
+    public async Task LoadModelAsync(string modelId, bool ecoMode, string voiceId = "af_heart")
+    {
+        if (modelId == "windows-sapi")
+        {
+            OnModelStatus?.Invoke("Windows Offline SAPI Ready", 100);
+            return;
+        }
+
+        EnsureProcessStarted();
+        await SendRequestAsync(new
+        {
+            cmd = "load_model",
+            modelId,
+            ecoMode,
+            voiceId
+        }, TimeSpan.FromMinutes(3));
+    }
+
+    public async Task<WhisperTranscribeResult> TranscribePcm16kAsync(byte[] pcm16Bytes, string modelId, string language, bool translateToEnglish, bool ecoMode)
+    {
+        if (modelId == "windows-sapi")
+        {
+            return await TranscribeViaWinBridgeSapiAsync(pcm16Bytes);
+        }
+
+        EnsureProcessStarted();
+        var res = await SendRequestAsync(new
+        {
+            cmd = "transcribe_b64",
+            pcmBase64 = Convert.ToBase64String(pcm16Bytes),
+            modelId,
+            language,
+            translateToEnglish,
+            ecoMode
+        }, TimeSpan.FromSeconds(45));
+
+        return new WhisperTranscribeResult
+        {
+            Text = res.TryGetProperty("text", out var tp) ? (tp.GetString() ?? "").Trim() : "",
+            DetectedLanguage = res.TryGetProperty("detectedLanguage", out var dl) ? (dl.GetString() ?? "en") : "en",
+            LatencyMs = res.TryGetProperty("latencyMs", out var lp) && lp.TryGetInt32(out int ms) ? ms : 0,
+            Engine = modelId,
+            Skipped = res.TryGetProperty("skipped", out var sk) && sk.ValueKind == JsonValueKind.True
+        };
+    }
+
+    public async Task<(short[]? pcmSamples, int sampleRate, string? mp3FilePath)> SynthesizeHumanVoiceAsync(
+        string text,
+        string langCode = "en",
+        string voiceId = "af_heart",
+        double speed = 1.03)
+    {
+        EnsureProcessStarted();
+        var res = await SendRequestAsync(new
+        {
+            cmd = "human_tts",
+            text,
+            language = string.IsNullOrWhiteSpace(langCode) ? "en" : langCode,
+            voiceId = string.IsNullOrWhiteSpace(voiceId) ? "af_heart" : voiceId,
+            speed
+        }, TimeSpan.FromSeconds(45));
+
+        if (res.TryGetProperty("ok", out var okProp) && okProp.ValueKind == JsonValueKind.True)
+        {
+            if (res.TryGetProperty("kind", out var kindProp) && kindProp.GetString() == "mp3_file" &&
+                res.TryGetProperty("mp3Path", out var mp3Prop))
+            {
+                return (null, 24000, mp3Prop.GetString());
+            }
+
+            if (res.TryGetProperty("pcmBase64", out var b64Prop))
+            {
+                byte[] raw = Convert.FromBase64String(b64Prop.GetString() ?? "");
+                short[] samples = new short[raw.Length / 2];
+                Buffer.BlockCopy(raw, 0, samples, 0, samples.Length * 2);
+                int sr = res.TryGetProperty("sampleRate", out var srp) && srp.TryGetInt32(out int v) ? v : 24000;
+                return (samples, sr, null);
+            }
+        }
+        return (null, 24000, null);
+    }
+
+    private async Task<WhisperTranscribeResult> TranscribeViaWinBridgeSapiAsync(byte[] pcm16Bytes)
+    {
+        var sw = Stopwatch.StartNew();
+        string bridgeExe = Path.Combine(_projectRoot, "bin", "WinBridge.exe");
+        if (!File.Exists(bridgeExe)) return new WhisperTranscribeResult { Skipped = true };
+
+        short[] samples = new short[pcm16Bytes.Length / 2];
+        Buffer.BlockCopy(pcm16Bytes, 0, samples, 0, samples.Length * 2);
+        string wavFile = Path.Combine(Path.GetTempPath(), $"voxpilot_sapi_{Guid.NewGuid():N}.wav");
+        await File.WriteAllBytesAsync(wavFile, AudioCaptureAndDspService.BuildWavBytes(samples, 16000));
+
+        try
+        {
+            var psi = new ProcessStartInfo
+            {
+                FileName = bridgeExe,
+                RedirectStandardInput = true,
+                RedirectStandardOutput = true,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+            using var p = Process.Start(psi);
+            if (p == null) return new WhisperTranscribeResult { Skipped = true };
+
+            await p.StandardOutput.ReadLineAsync(); // ready event
+            string req = JsonSerializer.Serialize(new { id = "1", cmd = "recognize_wav", wavPath = wavFile });
+            await p.StandardInput.WriteLineAsync(req);
+            await p.StandardInput.FlushAsync();
+
+            while (!p.HasExited)
+            {
+                var line = await p.StandardOutput.ReadLineAsync();
+                if (line == null) break;
+                if (line.Contains("\"id\":\"1\""))
+                {
+                    try { p.Kill(); } catch { }
+                    using var doc = JsonDocument.Parse(line);
+                    string txt = doc.RootElement.TryGetProperty("text", out var t) ? (t.GetString() ?? "") : "";
+                    return new WhisperTranscribeResult
+                    {
+                        Text = txt.Trim(),
+                        Engine = "windows-sapi",
+                        LatencyMs = (int)sw.ElapsedMilliseconds
+                    };
+                }
+            }
+        }
+        finally
+        {
+            try { File.Delete(wavFile); } catch { }
+        }
+
+        return new WhisperTranscribeResult { Skipped = true };
+    }
+
+    private async Task<JsonElement> SendRequestAsync(object payloadObj, TimeSpan timeout)
+    {
+        if (_workerProc == null || _workerProc.HasExited) EnsureProcessStarted();
+
+        string id = Interlocked.Increment(ref _reqSeq).ToString();
+        var dict = JsonSerializer.Deserialize<System.Collections.Generic.Dictionary<string, object?>>(
+            JsonSerializer.Serialize(payloadObj))!;
+        dict["id"] = id;
+
+        var tcs = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _pending[id] = tcs;
+
+        string jsonLine = JsonSerializer.Serialize(dict);
+        await _workerProc!.StandardInput.WriteLineAsync(jsonLine);
+        await _workerProc.StandardInput.FlushAsync();
+
+        using var cts = new CancellationTokenSource(timeout);
+        await using var reg = cts.Token.Register(() =>
+        {
+            if (_pending.TryRemove(id, out var pendingTcs))
+                pendingTcs.TrySetException(new TimeoutException("Local speech worker timed out."));
+        });
+
+        return await tcs.Task;
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        try
+        {
+            if (_workerProc != null && !_workerProc.HasExited)
+                _workerProc.Kill(true);
+        }
+        catch { }
+    }
+}

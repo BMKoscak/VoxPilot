@@ -1,0 +1,503 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VoxPilot — Local AI Voice Control for Windows</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body class="eco-mode">
+  <div class="app-shell">
+    <!-- Left Navigation Rail -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.1">
+            <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/>
+            <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+            <line x1="12" y1="19" x2="12" y2="22"/>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-name">VoxPilot</div>
+          <div class="brand-sub">100% Local Windows AI</div>
+        </div>
+      </div>
+
+      <nav class="nav-list" aria-label="Main Navigation">
+        <button class="nav-item active" data-tab="cockpit">
+          <span class="nav-dot"></span>
+          <span>Voice Cockpit</span>
+        </button>
+        <button class="nav-item" data-tab="voices">
+          <span class="nav-dot"></span>
+          <span>Custom Talkback Voices</span>
+        </button>
+        <button class="nav-item" data-tab="windows">
+          <span class="nav-dot"></span>
+          <span>System &amp; Windows</span>
+        </button>
+        <button class="nav-item" data-tab="macros">
+          <span class="nav-dot"></span>
+          <span>Custom Macros</span>
+        </button>
+        <button class="nav-item" data-tab="models">
+          <span class="nav-dot"></span>
+          <span>AI Models &amp; Low-Spec</span>
+        </button>
+      </nav>
+
+      <div class="hotkey-card">
+        <div class="hotkey-title">Global Windows Hotkeys</div>
+        <div class="hotkey-row">
+          <span>Listen On/Off</span>
+          <kbd id="hkToggleLabel">Ctrl+Shift+Space</kbd>
+        </div>
+        <div class="hotkey-row">
+          <span>Quick Dictate</span>
+          <kbd id="hkDictateLabel">Alt+Shift+Space</kbd>
+        </div>
+        <div class="hotkey-row">
+          <span>Mute Talkback</span>
+          <kbd id="hkMuteLabel">Ctrl+Shift+M</kbd>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <main class="main-area">
+      <!-- Top Telemetry Bar -->
+      <header class="topbar">
+        <div class="status-cluster">
+          <span id="listenBadge" class="pill pill-idle">Standby</span>
+          <span id="modelBadge" class="pill pill-model">Model: Whisper Tiny</span>
+          <span id="ecoBadge" class="pill pill-eco" title="Low-End PC Optimization Active">Eco Mode</span>
+        </div>
+        <div class="telemetry-cluster">
+          <div class="tele-item" title="Focused Windows Application">
+            <span class="tele-label">Target Window:</span>
+            <strong id="activeWinLabel">Desktop</strong>
+          </div>
+          <div class="tele-item" title="VoxPilot Backend Memory Usage">
+            <span class="tele-label">App RAM:</span>
+            <strong id="appRamLabel">-- MB</strong>
+          </div>
+          <div class="tele-item" title="System Memory Usage">
+            <span class="tele-label">PC RAM:</span>
+            <strong id="sysRamLabel">--%</strong>
+          </div>
+        </div>
+      </header>
+
+      <!-- Model Download / Warmup Banner -->
+      <div id="modelProgressBanner" class="progress-banner hidden">
+        <div class="progress-info">
+          <span id="modelProgressText">Preparing local AI speech model...</span>
+          <strong id="modelProgressPct">0%</strong>
+        </div>
+        <div class="progress-track">
+          <div id="modelProgressFill" class="progress-fill" style="width: 0%"></div>
+        </div>
+      </div>
+
+      <!-- TAB 1: VOICE COCKPIT -->
+      <section id="tab-cockpit" class="tab-panel active">
+        <div class="cockpit-grid">
+          <!-- Left: Mic Orb & Mode Controls -->
+          <div class="card mic-card">
+            <div class="mic-header">
+              <div>
+                <h2>System-Wide Voice Control</h2>
+                <p class="muted">Speak in your chosen language to launch apps, manage windows, move the mouse, or dictate into any app.</p>
+              </div>
+            </div>
+
+            <div class="orb-stage">
+              <button id="btnListenToggle" class="mic-orb" type="button" aria-label="Toggle Continuous Voice Listening">
+                <span class="orb-ring"></span>
+                <svg viewBox="0 0 24 24" width="38" height="38" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/>
+                  <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+                  <line x1="12" y1="19" x2="12" y2="22"/>
+                </svg>
+              </button>
+              <div id="orbStateTitle" class="orb-title">Click to Start Hands-Free Control</div>
+              <div id="orbStateHint" class="orb-sub">Or hold Push-to-Talk below • Works in the background across all Windows apps</div>
+
+              <canvas id="waveCanvas" width="360" height="46" class="wave-canvas"></canvas>
+
+              <div class="orb-actions">
+                <button id="btnPushToTalk" class="btn btn-secondary" type="button">Hold Push-to-Talk</button>
+                <button id="btnSilenceTalkback" class="btn btn-ghost" type="button">Stop Talkback</button>
+              </div>
+            </div>
+
+            <div class="controls-row">
+              <div class="field">
+                <label for="selectMode">Operating Mode</label>
+                <select id="selectMode">
+                  <option value="command">System Commands + "Type ..."</option>
+                  <option value="dictation">Continuous Dictation (Type Everything)</option>
+                  <option value="preview">Safe Preview Mode (No OS Clicks)</option>
+                </select>
+              </div>
+
+              <div class="field">
+                <label for="selectLanguage">Recognition Language</label>
+                <select id="selectLanguage"></select>
+              </div>
+            </div>
+
+            <div class="controls-row">
+              <div class="field">
+                <label for="selectQuickVoice">Active Talkback Voice</label>
+                <select id="selectQuickVoice"></select>
+              </div>
+
+              <div class="field toggles-inline">
+                <label class="check-row">
+                  <input type="checkbox" id="chkTalkback" checked />
+                  <span>Voice Talkback Enabled</span>
+                </label>
+                <label class="check-row" title="Uses Whisper multilingual translation so commands spoken in any of 99 languages map directly to Windows actions">
+                  <input type="checkbox" id="chkTranslateCmd" />
+                  <span>Translate Any Language to English Commands</span>
+                </label>
+              </div>
+            </div>
+
+            <div class="vad-tuning">
+              <div class="slider-group">
+                <div class="slider-head">
+                  <span>Mic Sensitivity Gate</span>
+                  <strong id="lblVadVal">0.016</strong>
+                </div>
+                <input type="range" id="rngVad" min="0.005" max="0.060" step="0.002" value="0.016" />
+              </div>
+              <div class="slider-group">
+                <div class="slider-head">
+                  <span>Phrase Pause Cutoff</span>
+                  <strong id="lblSilenceVal">750 ms</strong>
+                </div>
+                <input type="range" id="rngSilence" min="400" max="1600" step="50" value="750" />
+              </div>
+            </div>
+          </div>
+
+          <!-- Right: Live Feed + Manual Command Bar + Quick Actions -->
+          <div class="cockpit-side">
+            <div class="card quick-deck">
+              <div class="section-head">
+                <h3>Instant Command Bar &amp; Quick OS Deck</h3>
+                <span class="badge-subtle">Click or Speak</span>
+              </div>
+              <form id="manualCommandForm" class="cmd-bar">
+                <input
+                  id="manualCommandInput"
+                  type="text"
+                  placeholder='Try typing or saying: "open notepad", "snap left", "volume up", "type Hello!"'
+                  autocomplete="off"
+                />
+                <button type="submit" class="btn btn-primary">Run</button>
+              </form>
+
+              <div class="chip-grid">
+                <button class="cmd-chip" data-cmd="open notepad">Open Notepad</button>
+                <button class="cmd-chip" data-cmd="open calculator">Open Calculator</button>
+                <button class="cmd-chip" data-cmd="open explorer">File Explorer</button>
+                <button class="cmd-chip" data-cmd="snap left">Snap Left</button>
+                <button class="cmd-chip" data-cmd="snap right">Snap Right</button>
+                <button class="cmd-chip" data-cmd="show desktop">Show Desktop</button>
+                <button class="cmd-chip" data-cmd="volume up">Volume Up</button>
+                <button class="cmd-chip" data-cmd="volume down">Volume Down</button>
+                <button class="cmd-chip" data-cmd="take screenshot">Screenshot</button>
+                <button class="cmd-chip" data-cmd="switch window">Switch Window</button>
+              </div>
+            </div>
+
+            <div class="card log-card">
+              <div class="section-head">
+                <h3>Live Recognition &amp; Talkback Stream</h3>
+                <button id="btnClearLog" class="btn-link" type="button">Clear</button>
+              </div>
+              <div id="activityFeed" class="activity-feed">
+                <div class="empty-state">
+                  Speak a command or run one above—transcripts, recognition latency, OS actions, and talkback replies appear here live.
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: CUSTOM TALKBACK VOICES -->
+      <section id="tab-voices" class="tab-panel">
+        <div class="split-2">
+          <div class="card">
+            <div class="section-head">
+              <div>
+                <h2>Custom Talkback Voice Personas</h2>
+                <p class="muted">Select a built-in persona or design your own custom voice that talks back to you.</p>
+              </div>
+              <button id="btnNewVoice" class="btn btn-primary" type="button">+ New Custom Voice</button>
+            </div>
+            <div id="voiceCardsList" class="voice-list"></div>
+          </div>
+
+          <div class="card">
+            <div class="section-head">
+              <h3 id="voiceEditorHeading">Voice Studio Designer</h3>
+              <span class="badge-subtle">Real-Time DSP + Local TTS</span>
+            </div>
+
+            <form id="voiceEditorForm" class="stack-form">
+              <input type="hidden" id="veId" />
+              <div class="controls-row">
+                <div class="field">
+                  <label for="veName">Persona Name</label>
+                  <input type="text" id="veName" required placeholder="e.g. Jarvis Studio" />
+                </div>
+                <div class="field">
+                  <label for="veEngine">Synthesis Engine</label>
+                  <select id="veEngine">
+                    <option value="sapi-dsp">Zero-RAM Windows Voice + Studio DSP (Best for Low-End PCs)</option>
+                    <option value="neural-mms">Local Neural AI ONNX (Xenova/mms-tts-eng)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="controls-row">
+                <div class="field">
+                  <label for="veSysVoice">Installed System Base Voice (Multilingual)</label>
+                  <select id="veSysVoice">
+                    <option value="">Auto-Match Recognition Language</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="veStyle">Talkback Personality</label>
+                  <select id="veStyle">
+                    <option value="friendly">Friendly &amp; Clear</option>
+                    <option value="concise">Concise Commander</option>
+                    <option value="warm">Warm Companion</option>
+                    <option value="futuristic">Sci-Fi AI</option>
+                    <option value="minimal">Ultra-Short (1–2 Words)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="controls-row">
+                <div class="slider-group">
+                  <div class="slider-head"><span>Pitch Shift</span><strong id="lblVePitch">0 st</strong></div>
+                  <input type="range" id="vePitch" min="-8" max="8" step="0.5" value="0" />
+                </div>
+                <div class="slider-group">
+                  <div class="slider-head"><span>Speaking Speed</span><strong id="lblVeSpeed">1.00x</strong></div>
+                  <input type="range" id="veSpeed" min="0.65" max="1.60" step="0.05" value="1.0" />
+                </div>
+              </div>
+
+              <div class="controls-row">
+                <div class="slider-group">
+                  <div class="slider-head"><span>Bass Warmth EQ</span><strong id="lblVeBass">0 dB</strong></div>
+                  <input type="range" id="veBass" min="-6" max="10" step="0.5" value="0" />
+                </div>
+                <div class="slider-group">
+                  <div class="slider-head"><span>Treble Presence EQ</span><strong id="lblVeTreble">0 dB</strong></div>
+                  <input type="range" id="veTreble" min="-6" max="10" step="0.5" value="0" />
+                </div>
+              </div>
+
+              <div class="controls-row">
+                <div class="slider-group">
+                  <div class="slider-head"><span>Cybernetic Harmonic Mix</span><strong id="lblVeRobot">0%</strong></div>
+                  <input type="range" id="veRobot" min="0" max="0.7" step="0.04" value="0" />
+                </div>
+                <div class="slider-group">
+                  <div class="slider-head"><span>Talkback Volume</span><strong id="lblVeVol">95%</strong></div>
+                  <input type="range" id="veVol" min="20" max="100" step="5" value="95" />
+                </div>
+              </div>
+
+              <div class="field">
+                <label for="vePrefix">Optional Prefix Greeting (e.g. "Roger that." or "Right away.")</label>
+                <input type="text" id="vePrefix" placeholder="Leave blank for none" />
+              </div>
+
+              <div class="clip-box">
+                <div class="clip-head">
+                  <strong>Optional Custom Recorded Voice Clip</strong>
+                  <span class="muted">Upload or record your own WAV audio confirmation</span>
+                </div>
+                <div class="controls-row">
+                  <select id="veClipSelect">
+                    <option value="">None (Speak dynamic responses)</option>
+                  </select>
+                  <label class="btn btn-secondary file-btn">
+                    Upload Audio
+                    <input type="file" id="veClipUpload" accept="audio/*" hidden />
+                  </label>
+                  <button type="button" id="btnRecordClip" class="btn btn-ghost">Record 3s Clip</button>
+                </div>
+                <label class="check-row">
+                  <input type="checkbox" id="veUseClip" />
+                  <span>Play this custom recorded voice clip on command confirmations</span>
+                </label>
+              </div>
+
+              <div class="preview-box">
+                <input
+                  type="text"
+                  id="veSampleText"
+                  value="System ready. Your custom Windows voice assistant is online."
+                  placeholder="Enter sample phrase in any language to preview..."
+                />
+                <button type="button" id="btnPreviewVoice" class="btn btn-secondary">Preview Voice</button>
+              </div>
+
+              <div class="form-actions">
+                <button type="submit" class="btn btn-primary">Save &amp; Activate Custom Voice</button>
+                <button type="button" id="btnDeleteVoice" class="btn btn-danger hidden">Delete Custom Voice</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: SYSTEM & WINDOWS -->
+      <section id="tab-windows" class="tab-panel">
+        <div class="split-2">
+          <div class="card">
+            <div class="section-head">
+              <div>
+                <h2>Open Windows Desktop Manager</h2>
+                <p class="muted">Say <em>"Focus [name]"</em>, <em>"Snap left"</em>, <em>"Maximize"</em>, or control directly below.</p>
+              </div>
+              <button id="btnRefreshWindows" class="btn btn-secondary" type="button">Refresh</button>
+            </div>
+            <div id="openWindowsList" class="win-list"></div>
+
+            <div class="grid-guide">
+              <h4>Hands-Free 9-Zone Screen Mouse Grid</h4>
+              <p class="muted">Say <strong>"Click zone 1"</strong> through <strong>"Click zone 9"</strong> (or <strong>"Move to zone 5"</strong>) to click anywhere on screen without touching the mouse:</p>
+              <div class="screen-grid-demo">
+                <button type="button" class="zone-cell" data-zone="1">1 · Top-Left</button>
+                <button type="button" class="zone-cell" data-zone="2">2 · Top-Center</button>
+                <button type="button" class="zone-cell" data-zone="3">3 · Top-Right</button>
+                <button type="button" class="zone-cell" data-zone="4">4 · Mid-Left</button>
+                <button type="button" class="zone-cell" data-zone="5">5 · Center</button>
+                <button type="button" class="zone-cell" data-zone="6">6 · Mid-Right</button>
+                <button type="button" class="zone-cell" data-zone="7">7 · Bot-Left</button>
+                <button type="button" class="zone-cell" data-zone="8">8 · Bot-Center</button>
+                <button type="button" class="zone-cell" data-zone="9">9 · Bot-Right</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="section-head">
+              <div>
+                <h2>Discovered Installed Windows Apps</h2>
+                <p class="muted">Say <em>"Open [app name]"</em> in English or your language to launch any app.</p>
+              </div>
+              <input type="search" id="appSearchInput" class="compact-search" placeholder="Filter apps..." />
+            </div>
+            <div id="installedAppsList" class="apps-grid"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 4: CUSTOM MACROS -->
+      <section id="tab-macros" class="tab-panel">
+        <div class="split-2">
+          <div class="card">
+            <div class="section-head">
+              <div>
+                <h2>Custom Voice Commands &amp; Multilingual Triggers</h2>
+                <p class="muted">Map any phrase in any language to launch apps, run scripts, press shortcuts, or type text.</p>
+              </div>
+            </div>
+            <div id="macrosList" class="voice-list"></div>
+          </div>
+
+          <div class="card">
+            <h3>Create Custom Voice Command</h3>
+            <form id="macroForm" class="stack-form">
+              <div class="field">
+                <label for="mcPhrase">When I say (in any language)</label>
+                <input type="text" id="mcPhrase" required placeholder='e.g. "game mode" or "odpri brskalnik"' />
+              </div>
+              <div class="field">
+                <label for="mcType">Perform Action</label>
+                <select id="mcType">
+                  <option value="launch_app">Launch Windows App or Folder</option>
+                  <option value="shortcut">Trigger System Shortcut</option>
+                  <option value="open_url">Open Website URL</option>
+                  <option value="type_text">Type Text Snippet into Active Window</option>
+                  <option value="shell">Run Windows Command (CMD)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="mcTarget">Target App / URL / Text / Shortcut Name</label>
+                <input type="text" id="mcTarget" required placeholder='e.g. "calc" or "https://github.com" or "volume_mute"' />
+              </div>
+              <div class="field">
+                <label for="mcReply">Custom Talkback Spoken Response</label>
+                <input type="text" id="mcReply" placeholder='e.g. "Launching calculator right away."' />
+              </div>
+              <button type="submit" class="btn btn-primary">Add Voice Macro</button>
+            </form>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 5: AI MODELS & LOW-END PC -->
+      <section id="tab-models" class="tab-panel">
+        <div class="split-2">
+          <div class="card">
+            <div class="section-head">
+              <div>
+                <h2>Local AI Speech Recognition Models</h2>
+                <p class="muted">100% local execution—no cloud API keys. Quantized INT8 ONNX models run fast on CPU.</p>
+              </div>
+            </div>
+            <div id="modelsCatalogList" class="voice-list"></div>
+          </div>
+
+          <div class="card">
+            <h3>Low-End PC Resource Optimization</h3>
+            <p class="muted">Keep VoxPilot ultra-snappy on older laptops, dual-core CPUs, and 4 GB RAM systems.</p>
+
+            <div class="stack-form" style="margin-top: 14px;">
+              <label class="check-row feature-toggle">
+                <input type="checkbox" id="chkEcoMode" checked />
+                <div>
+                  <strong>Eco / Low-End PC Mode (Recommended)</strong>
+                  <div class="muted">Limits ONNX inference to 2 CPU threads, disables heavy GPU blur effects, and gates idle microphone silence to 0% CPU.</div>
+                </div>
+              </label>
+
+              <label class="check-row feature-toggle">
+                <input type="checkbox" id="chkUnmatchedDictation" />
+                <div>
+                  <strong>Type Unmatched Speech into Focused Window</strong>
+                  <div class="muted">When in Command Mode, if a phrase isn't a system command, automatically type it as text into your active app.</div>
+                </div>
+              </label>
+
+              <div class="sys-spec-box">
+                <h4>Detected Hardware Profile</h4>
+                <div class="spec-row"><span>Processor</span><strong id="specCpu">--</strong></div>
+                <div class="spec-row"><span>Logical Cores</span><strong id="specCores">--</strong></div>
+                <div class="spec-row"><span>Total System RAM</span><strong id="specRam">--</strong></div>
+                <div class="spec-row"><span>VoxPilot Footprint</span><strong id="specFootprint">--</strong></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

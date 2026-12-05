@@ -1,0 +1,307 @@
+<Window x:Class="VoxPilotInstaller.InstallerWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+        Title="VoxPilot 3.0 — Official Installer"
+        Icon="pack://application:,,,/Assets/voxpilot.ico"
+        Width="780"
+        Height="500"
+        ResizeMode="NoResize"
+        WindowStartupLocation="CenterScreen"
+        WindowStyle="None"
+        Background="#060A12">
+
+    <shell:WindowChrome.WindowChrome>
+        <shell:WindowChrome CaptionHeight="48"
+                            CornerRadius="20"
+                            GlassFrameThickness="-1"
+                            UseAeroCaptionButtons="False" />
+    </shell:WindowChrome.WindowChrome>
+
+    <Window.Resources>
+        <!-- Ambient Levitation & Aurora Drift Storyboard -->
+        <Storyboard x:Key="HeroAmbientStoryboard" RepeatBehavior="Forever" AutoReverse="True">
+            <DoubleAnimation Storyboard.TargetName="LogoFloat"
+                             Storyboard.TargetProperty="Y"
+                             From="-4" To="5"
+                             Duration="0:0:2.6">
+                <DoubleAnimation.EasingFunction>
+                    <SineEase EasingMode="EaseInOut" />
+                </DoubleAnimation.EasingFunction>
+            </DoubleAnimation>
+            <DoubleAnimation Storyboard.TargetName="OrbCyanMove"
+                             Storyboard.TargetProperty="X"
+                             From="-18" To="26"
+                             Duration="0:0:4.2" />
+            <DoubleAnimation Storyboard.TargetName="OrbVioletMove"
+                             Storyboard.TargetProperty="Y"
+                             From="16" To="-22"
+                             Duration="0:0:3.8" />
+        </Storyboard>
+
+        <!-- Modern Animated Pill Switch -->
+        <Style x:Key="PillToggle" TargetType="CheckBox">
+            <Setter Property="Foreground" Value="#E2E8F0" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="FontWeight" Value="Medium" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Margin" Value="0,6" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="CheckBox">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Grid Width="40" Height="21" Margin="0,0,12,0">
+                                <Border x:Name="Track" Background="#28FFFFFF" BorderBrush="#3EFFFFFF" BorderThickness="1" CornerRadius="10.5" />
+                                <Ellipse Width="15" Height="15" Fill="White" HorizontalAlignment="Left" Margin="3,0,0,0">
+                                    <Ellipse.RenderTransform>
+                                        <TranslateTransform x:Name="Slide" X="0" />
+                                    </Ellipse.RenderTransform>
+                                </Ellipse>
+                            </Grid>
+                            <ContentPresenter VerticalAlignment="Center" />
+                        </StackPanel>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="Slide" Storyboard.TargetProperty="X" To="19" Duration="0:0:0.15" />
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="Slide" Storyboard.TargetProperty="X" To="0" Duration="0:0:0.15" />
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.ExitActions>
+                                <Setter TargetName="Track" Property="Background" Value="#10B981" />
+                                <Setter TargetName="Track" Property="BorderBrush" Value="#34D399" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <Border Background="#CC070C16" BorderBrush="#38FFFFFF" BorderThickness="1" ClipToBounds="True">
+        <Grid>
+            <!-- Ambient Aurora Background Light Orbs -->
+            <Canvas IsHitTestVisible="False">
+                <Ellipse Width="260" Height="260" Canvas.Left="-40" Canvas.Top="-50" Fill="#2E0EA5E9">
+                    <Ellipse.Effect><BlurEffect Radius="85" /></Ellipse.Effect>
+                    <Ellipse.RenderTransform><TranslateTransform x:Name="OrbCyanMove" /></Ellipse.RenderTransform>
+                </Ellipse>
+                <Ellipse Width="240" Height="240" Canvas.Left="110" Canvas.Top="260" Fill="#2AA855F7">
+                    <Ellipse.Effect><BlurEffect Radius="85" /></Ellipse.Effect>
+                    <Ellipse.RenderTransform><TranslateTransform x:Name="OrbVioletMove" /></Ellipse.RenderTransform>
+                </Ellipse>
+            </Canvas>
+
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="315" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <!-- LEFT SHOWCASE COLUMN: Billion-Dollar Hero Brand Pane -->
+                <Border Grid.Column="0"
+                        Background="#14FFFFFF"
+                        BorderBrush="#24FFFFFF"
+                        BorderThickness="0,0,1,0"
+                        Padding="26,30">
+                    <StackPanel VerticalAlignment="Center">
+                        <!-- Levitating 3D Glass Squircle Logo -->
+                        <Border Width="86" Height="86" CornerRadius="20" HorizontalAlignment="Left" Margin="0,0,0,18">
+                            <Border.RenderTransform>
+                                <TranslateTransform x:Name="LogoFloat" Y="0" />
+                            </Border.RenderTransform>
+                            <Border.Effect>
+                                <DropShadowEffect Color="#38BDF8" BlurRadius="28" ShadowDepth="0" Opacity="0.62" />
+                            </Border.Effect>
+                            <Image Source="pack://application:,,,/Assets/voxpilot.png"
+                                   Width="86" Height="86"
+                                   RenderOptions.BitmapScalingMode="HighQuality" />
+                        </Border>
+
+                        <!-- Version Pill -->
+                        <Border HorizontalAlignment="Left"
+                                Background="#2238BDF8"
+                                BorderBrush="#5538BDF8"
+                                BorderThickness="1"
+                                CornerRadius="10"
+                                Padding="9,3"
+                                Margin="0,0,0,10">
+                            <TextBlock Text="VOXPILOT 3.0 • WINDOWS VOICE OS"
+                                       FontSize="10"
+                                       FontWeight="Bold"
+                                       Foreground="#7DD3FC" />
+                        </Border>
+
+                        <TextBlock Text="Control everything with your voice."
+                                   FontSize="23"
+                                   FontWeight="Bold"
+                                   Foreground="White"
+                                   TextWrapping="Wrap"
+                                   LineHeight="28"
+                                   Margin="0,0,0,18" />
+
+                        <!-- Feature Showcase Pills -->
+                        <Border Background="#18FFFFFF" BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="11" Padding="12,9" Margin="0,0,0,8">
+                            <StackPanel>
+                                <TextBlock Text="✦  Ambient Agent Screen Glow" FontSize="12.5" FontWeight="SemiBold" Foreground="#F8FAFC" />
+                                <TextBlock Text="Live screen aura &amp; universal workflows" FontSize="11" Foreground="#94A3B8" Margin="0,2,0,0" />
+                            </StackPanel>
+                        </Border>
+
+                        <Border Background="#18FFFFFF" BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="11" Padding="12,9" Margin="0,0,0,8">
+                            <StackPanel>
+                                <TextBlock Text="🎙  Lifelike Multilingual Voices" FontSize="12.5" FontWeight="SemiBold" Foreground="#F8FAFC" />
+                                <TextBlock Text="UI &amp; real human voice adapt to your language" FontSize="11" Foreground="#94A3B8" Margin="0,2,0,0" />
+                            </StackPanel>
+                        </Border>
+
+                        <Border Background="#18FFFFFF" BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="11" Padding="12,9">
+                            <StackPanel>
+                                <TextBlock Text="⚡  100% Local Whisper AI" FontSize="12.5" FontWeight="SemiBold" Foreground="#F8FAFC" />
+                                <TextBlock Text="Private, fast on low-end PCs, zero API keys" FontSize="11" Foreground="#94A3B8" Margin="0,2,0,0" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </Border>
+
+                <!-- RIGHT SETUP COLUMN -->
+                <Grid Grid.Column="1" Margin="30,22,28,28">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <!-- Top Bar Close Control -->
+                    <DockPanel Grid.Row="0" Margin="0,0,0,14">
+                        <StackPanel>
+                            <TextBlock Text="One-Click Express Setup" FontSize="18" FontWeight="Bold" Foreground="White" />
+                            <TextBlock Text="No Administrator / UAC prompt required • Clean user-space install" FontSize="12" Foreground="#94A3B8" Margin="0,2,0,0" />
+                        </StackPanel>
+                        <Button DockPanel.Dock="Right"
+                                HorizontalAlignment="Right"
+                                VerticalAlignment="Top"
+                                Content="✕"
+                                Width="32" Height="30"
+                                Background="#1EFFFFFF"
+                                Foreground="#CBD5E1"
+                                BorderBrush="#30FFFFFF"
+                                Cursor="Hand"
+                                shell:WindowChrome.IsHitTestVisibleInChrome="True"
+                                Click="BtnClose_Click">
+                            <Button.Template>
+                                <ControlTemplate TargetType="Button">
+                                    <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="9">
+                                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    </Border>
+                                </ControlTemplate>
+                            </Button.Template>
+                        </Button>
+                    </DockPanel>
+
+                    <!-- Destination & Preferences Card -->
+                    <StackPanel Grid.Row="1" VerticalAlignment="Center">
+                        <Border Background="#16FFFFFF" BorderBrush="#28FFFFFF" BorderThickness="1" CornerRadius="12" Padding="14,10" Margin="0,0,0,14">
+                            <DockPanel>
+                                <TextBlock DockPanel.Dock="Right" Text="READY" FontSize="10.5" FontWeight="Bold" Foreground="#34D399" VerticalAlignment="Center" />
+                                <StackPanel>
+                                    <TextBlock Text="INSTALL DESTINATION" FontSize="10" FontWeight="Bold" Foreground="#64748B" />
+                                    <TextBlock x:Name="TxtInstallDir" Text="%LocalAppData%\Programs\VoxPilot" FontSize="12" Foreground="#E2E8F0" Margin="0,2,0,0" TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+
+                        <Border Background="#16FFFFFF" BorderBrush="#28FFFFFF" BorderThickness="1" CornerRadius="14" Padding="18,14">
+                            <StackPanel>
+                                <CheckBox x:Name="ChkDesktop" Style="{StaticResource PillToggle}" IsChecked="True" Content="Create Desktop shortcut with VoxPilot glass icon" />
+                                <CheckBox x:Name="ChkStartMenu" Style="{StaticResource PillToggle}" IsChecked="True" Content="Register in Windows Start Menu &amp; Installed Apps" />
+                                <CheckBox x:Name="ChkLaunchNow" Style="{StaticResource PillToggle}" IsChecked="True" Content="Launch VoxPilot docked top bar when ready" />
+                                <CheckBox x:Name="ChkAutoStart" Style="{StaticResource PillToggle}" IsChecked="False" Content="Start automatically when Windows signs in" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+
+                    <!-- Animated Telemetry & Install CTA -->
+                    <StackPanel Grid.Row="2" Margin="0,16,0,0">
+                        <StackPanel x:Name="ProgressPanel" Visibility="Collapsed" Margin="0,0,0,14">
+                            <DockPanel Margin="0,0,0,6">
+                                <TextBlock x:Name="TxtPct" DockPanel.Dock="Right" Text="0%" FontSize="12" FontWeight="Bold" Foreground="#34D399" />
+                                <TextBlock x:Name="TxtStatus" Text="Preparing installation..." FontSize="12" Foreground="#7DD3FC" />
+                            </DockPanel>
+                            <Border Height="8" Background="#22FFFFFF" CornerRadius="4" ClipToBounds="True">
+                                <Border x:Name="ProgressFill" HorizontalAlignment="Left" Width="0" CornerRadius="4">
+                                    <Border.Background>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                            <GradientStop Color="#38BDF8" Offset="0.0" />
+                                            <GradientStop Color="#818CF8" Offset="0.5" />
+                                            <GradientStop Color="#10B981" Offset="1.0" />
+                                        </LinearGradientBrush>
+                                    </Border.Background>
+                                </Border>
+                            </Border>
+                        </StackPanel>
+
+                        <Button x:Name="BtnInstall"
+                                Height="48"
+                                Content="Install VoxPilot 3.0  →"
+                                Foreground="White"
+                                FontSize="15"
+                                FontWeight="Bold"
+                                Cursor="Hand"
+                                RenderTransformOrigin="0.5,0.5"
+                                Click="BtnInstall_Click">
+                            <Button.RenderTransform>
+                                <ScaleTransform ScaleX="1" ScaleY="1" />
+                            </Button.RenderTransform>
+                            <Button.Template>
+                                <ControlTemplate TargetType="Button">
+                                    <Border x:Name="CtaBd" CornerRadius="13" BorderBrush="#77FFFFFF" BorderThickness="1">
+                                        <Border.Background>
+                                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                                <GradientStop Color="#0EA5E9" Offset="0.0" />
+                                                <GradientStop Color="#6366F1" Offset="0.55" />
+                                                <GradientStop Color="#8B5CF6" Offset="1.0" />
+                                            </LinearGradientBrush>
+                                        </Border.Background>
+                                        <Border.Effect>
+                                            <DropShadowEffect Color="#6366F1" BlurRadius="20" ShadowDepth="0" Opacity="0.45" />
+                                        </Border.Effect>
+                                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Trigger.EnterActions>
+                                                <BeginStoryboard>
+                                                    <Storyboard>
+                                                        <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleX)" To="1.02" Duration="0:0:0.13" />
+                                                        <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)" To="1.02" Duration="0:0:0.13" />
+                                                    </Storyboard>
+                                                </BeginStoryboard>
+                                            </Trigger.EnterActions>
+                                            <Trigger.ExitActions>
+                                                <BeginStoryboard>
+                                                    <Storyboard>
+                                                        <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleX)" To="1.0" Duration="0:0:0.14" />
+                                                        <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)" To="1.0" Duration="0:0:0.14" />
+                                                    </Storyboard>
+                                                </BeginStoryboard>
+                                            </Trigger.ExitActions>
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Button.Template>
+                        </Button>
+                    </StackPanel>
+                </Grid>
+            </Grid>
+        </Grid>
+    </Border>
+</Window>

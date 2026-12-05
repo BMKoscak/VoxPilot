@@ -1,0 +1,836 @@
+<Window x:Class="VoxPilot.Views.ControlStudioWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+        Title="VoxPilot Studio"
+        Icon="pack://application:,,,/Assets/voxpilot.ico"
+        Width="1120"
+        Height="730"
+        MinWidth="940"
+        MinHeight="610"
+        WindowStartupLocation="CenterScreen"
+        WindowStyle="None"
+        Background="#080D16">
+
+    <shell:WindowChrome.WindowChrome>
+        <shell:WindowChrome CaptionHeight="52"
+                            CornerRadius="16"
+                            GlassFrameThickness="-1"
+                            ResizeBorderThickness="6"
+                            UseAeroCaptionButtons="False" />
+    </shell:WindowChrome.WindowChrome>
+
+    <Window.Resources>
+        <!-- Animated Primary Gradient Button -->
+        <Style x:Key="PrimaryBtn" TargetType="Button">
+            <Setter Property="Foreground" Value="White" />
+            <Setter Property="Padding" Value="16,8" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="RenderTransformOrigin" Value="0.5,0.5" />
+            <Setter Property="RenderTransform">
+                <Setter.Value><ScaleTransform ScaleX="1" ScaleY="1" /></Setter.Value>
+            </Setter>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" CornerRadius="10" Padding="{TemplateBinding Padding}" BorderBrush="#55FFFFFF" BorderThickness="1">
+                            <Border.Background>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                    <GradientStop Color="#0EA5E9" Offset="0" />
+                                    <GradientStop Color="#6366F1" Offset="1" />
+                                </LinearGradientBrush>
+                            </Border.Background>
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleX)" To="1.03" Duration="0:0:0.12" />
+                                            <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)" To="1.03" Duration="0:0:0.12" />
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleX)" To="1.0" Duration="0:0:0.14" />
+                                            <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)" To="1.0" Duration="0:0:0.14" />
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.ExitActions>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Frosted Glass Secondary Button -->
+        <Style x:Key="SecondaryBtn" TargetType="Button">
+            <Setter Property="Background" Value="#24FFFFFF" />
+            <Setter Property="Foreground" Value="#F1F5F9" />
+            <Setter Property="BorderBrush" Value="#36FFFFFF" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="13,7" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="10"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#3838BDF8" />
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="#9938BDF8" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Sidebar Navigation Pill -->
+        <Style x:Key="NavRailBtn" TargetType="Button">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="#94A3B8" />
+            <Setter Property="Padding" Value="14,11" />
+            <Setter Property="Margin" Value="0,0,0,6" />
+            <Setter Property="FontSize" Value="13.5" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="Transparent"
+                                BorderThickness="1"
+                                CornerRadius="11"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Left" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#1EFFFFFF" />
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="#2DFFFFFF" />
+                                <Setter Property="Foreground" Value="White" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Animated Windows 11 Pill Toggle Switch -->
+        <Style x:Key="PillToggleSwitch" TargetType="CheckBox">
+            <Setter Property="Foreground" Value="#F1F5F9" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="CheckBox">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Grid Width="42" Height="22" Margin="0,0,10,0">
+                                <Border x:Name="Track"
+                                        Background="#33FFFFFF"
+                                        BorderBrush="#44FFFFFF"
+                                        BorderThickness="1"
+                                        CornerRadius="11" />
+                                <Ellipse x:Name="Thumb"
+                                         Width="16" Height="16"
+                                         Fill="White"
+                                         HorizontalAlignment="Left"
+                                         Margin="3,0,0,0">
+                                    <Ellipse.RenderTransform>
+                                        <TranslateTransform x:Name="ThumbSlide" X="0" />
+                                    </Ellipse.RenderTransform>
+                                </Ellipse>
+                            </Grid>
+                            <ContentPresenter VerticalAlignment="Center" />
+                        </StackPanel>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="ThumbSlide" Storyboard.TargetProperty="X" To="20" Duration="0:0:0.16" />
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="ThumbSlide" Storyboard.TargetProperty="X" To="0" Duration="0:0:0.16" />
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.ExitActions>
+                                <Setter TargetName="Track" Property="Background" Value="#10B981" />
+                                <Setter TargetName="Track" Property="BorderBrush" Value="#34D399" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Frosted Glass Input Field -->
+        <Style TargetType="TextBox">
+            <Setter Property="Background" Value="#200F172A" />
+            <Setter Property="Foreground" Value="#F8FAFC" />
+            <Setter Property="CaretBrush" Value="#38BDF8" />
+            <Setter Property="BorderBrush" Value="#35FFFFFF" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="11,7" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TextBox">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="9">
+                            <ScrollViewer x:Name="PART_ContentHost" Margin="2" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="#38BDF8" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Custom Glassmorphic Dropdown Item & Selector (Zero Default Windows Chrome!) -->
+        <Style TargetType="ComboBoxItem">
+            <Setter Property="Foreground" Value="#F1F5F9" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Padding" Value="12,8" />
+            <Setter Property="Margin" Value="3,2" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="FontWeight" Value="Medium" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ComboBoxItem">
+                        <Border x:Name="ItemBd"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="Transparent"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsHighlighted" Value="True">
+                                <Setter TargetName="ItemBd" Property="Background" Value="#3838BDF8" />
+                                <Setter TargetName="ItemBd" Property="BorderBrush" Value="#7738BDF8" />
+                                <Setter Property="Foreground" Value="White" />
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="ItemBd" Property="Background" Value="#2C10B981" />
+                                <Setter TargetName="ItemBd" Property="BorderBrush" Value="#6634D399" />
+                                <Setter Property="FontWeight" Value="SemiBold" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style TargetType="ComboBox">
+            <Setter Property="Foreground" Value="#F8FAFC" />
+            <Setter Property="Background" Value="#280F172A" />
+            <Setter Property="BorderBrush" Value="#38FFFFFF" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="12,7" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="SnapsToDevicePixels" Value="True" />
+            <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
+            <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ComboBox">
+                        <Grid>
+                            <ToggleButton x:Name="ToggleButton"
+                                          Focusable="False"
+                                          IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"
+                                          ClickMode="Press"
+                                          Cursor="Hand">
+                                <ToggleButton.Template>
+                                    <ControlTemplate TargetType="ToggleButton">
+                                        <Border x:Name="TriggerBd"
+                                                Background="#2A0F172A"
+                                                BorderBrush="#3AFFFFFF"
+                                                BorderThickness="1"
+                                                CornerRadius="10">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="34" />
+                                                </Grid.ColumnDefinitions>
+                                                <Path x:Name="Arrow"
+                                                      Grid.Column="1"
+                                                      Data="M 0 0 L 5 5 L 10 0"
+                                                      Stroke="#38BDF8"
+                                                      StrokeThickness="1.8"
+                                                      StrokeStartLineCap="Round"
+                                                      StrokeEndLineCap="Round"
+                                                      HorizontalAlignment="Center"
+                                                      VerticalAlignment="Center"
+                                                      RenderTransformOrigin="0.5,0.5">
+                                                    <Path.RenderTransform>
+                                                        <RotateTransform x:Name="ArrowRot" Angle="0" />
+                                                    </Path.RenderTransform>
+                                                </Path>
+                                            </Grid>
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="TriggerBd" Property="Background" Value="#381E293B" />
+                                                <Setter TargetName="TriggerBd" Property="BorderBrush" Value="#8838BDF8" />
+                                            </Trigger>
+                                            <Trigger Property="IsChecked" Value="True">
+                                                <Trigger.EnterActions>
+                                                    <BeginStoryboard>
+                                                        <Storyboard>
+                                                            <DoubleAnimation Storyboard.TargetName="ArrowRot" Storyboard.TargetProperty="Angle" To="180" Duration="0:0:0.15" />
+                                                        </Storyboard>
+                                                    </BeginStoryboard>
+                                                </Trigger.EnterActions>
+                                                <Trigger.ExitActions>
+                                                    <BeginStoryboard>
+                                                        <Storyboard>
+                                                            <DoubleAnimation Storyboard.TargetName="ArrowRot" Storyboard.TargetProperty="Angle" To="0" Duration="0:0:0.15" />
+                                                        </Storyboard>
+                                                    </BeginStoryboard>
+                                                </Trigger.ExitActions>
+                                                <Setter TargetName="TriggerBd" Property="BorderBrush" Value="#38BDF8" />
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </ToggleButton.Template>
+                            </ToggleButton>
+
+                            <ContentPresenter x:Name="ContentSite"
+                                              IsHitTestVisible="False"
+                                              Content="{TemplateBinding SelectionBoxItem}"
+                                              ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
+                                              ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}"
+                                              Margin="13,0,34,0"
+                                              VerticalAlignment="Center"
+                                              HorizontalAlignment="Left" />
+
+                            <Popup x:Name="Popup"
+                                   Placement="Bottom"
+                                   IsOpen="{TemplateBinding IsDropDownOpen}"
+                                   AllowsTransparency="True"
+                                   Focusable="False"
+                                   PopupAnimation="Slide">
+                                <Grid x:Name="DropDown"
+                                      SnapsToDevicePixels="True"
+                                      MinWidth="{TemplateBinding ActualWidth}"
+                                      MaxHeight="{TemplateBinding MaxDropDownHeight}"
+                                      Margin="0,4,0,0">
+                                    <Border Background="#F50B1220"
+                                            BorderBrush="#5538BDF8"
+                                            BorderThickness="1"
+                                            CornerRadius="12"
+                                            Padding="4">
+                                        <Border.Effect>
+                                            <DropShadowEffect Color="#000000" BlurRadius="18" ShadowDepth="4" Opacity="0.6" />
+                                        </Border.Effect>
+                                        <ScrollViewer Margin="2" SnapsToDevicePixels="True">
+                                            <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Contained" />
+                                        </ScrollViewer>
+                                    </Border>
+                                </Grid>
+                            </Popup>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <Border x:Name="StudioOuterShell"
+            Background="#CC090E18"
+            BorderBrush="#35FFFFFF"
+            BorderThickness="1">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="54" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+
+            <!-- CUSTOM GLASS WINDOW TITLEBAR -->
+            <Border Grid.Row="0" BorderBrush="#22FFFFFF" BorderThickness="0,0,0,1" Padding="18,0">
+                <DockPanel VerticalAlignment="Center">
+                    <!-- Brand Emblem + Title -->
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Image Source="pack://application:,,,/Assets/voxpilot.png"
+                               Width="28" Height="28"
+                               Margin="0,0,10,0"
+                               RenderOptions.BitmapScalingMode="HighQuality" />
+                        <TextBlock x:Name="TxtWindowBrand" Text="VoxPilot" FontSize="16" FontWeight="Bold" VerticalAlignment="Center" />
+                        <Border Background="#2210B981" BorderBrush="#5510B981" BorderThickness="1" CornerRadius="10" Padding="8,2" Margin="10,0,0,0" VerticalAlignment="Center">
+                            <TextBlock Text="Human Voice &amp; Glass Edition" FontSize="10.5" FontWeight="SemiBold" Foreground="#34D399" />
+                        </Border>
+                    </StackPanel>
+
+                    <!-- Right Window Controls + Theme Blend Selector -->
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" shell:WindowChrome.IsHitTestVisibleInChrome="True">
+                        <Button x:Name="BtnThemeCycle"
+                                Style="{StaticResource SecondaryBtn}"
+                                Content="◐ Theme: Match Windows"
+                                Padding="11,5"
+                                Margin="0,0,12,0"
+                                Click="BtnThemeCycle_Click"
+                                ToolTip="Blend automatically with your Windows Light/Dark mode &amp; Accent Color" />
+
+                        <Button Style="{StaticResource SecondaryBtn}" Content="—" Width="34" Padding="0,4" Margin="0,0,6,0" Click="BtnWinMin_Click" />
+                        <Button Style="{StaticResource SecondaryBtn}" Content="▢" Width="34" Padding="0,4" Margin="0,0,6,0" Click="BtnWinMax_Click" />
+                        <Button Style="{StaticResource SecondaryBtn}" Content="✕" Width="34" Padding="0,4" Click="BtnWinClose_Click" />
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+
+            <!-- BODY: LEFT GLASS RAIL + ANIMATED STAGE -->
+            <Grid Grid.Row="1">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="242" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <!-- Left Glass Navigation Rail -->
+                <Border x:Name="LeftRailBorder"
+                        Grid.Column="0"
+                        Background="#14FFFFFF"
+                        BorderBrush="#22FFFFFF"
+                        BorderThickness="0,0,1,0"
+                        Padding="14,18">
+                    <DockPanel>
+                        <Border DockPanel.Dock="Bottom"
+                                Background="#18FFFFFF"
+                                BorderBrush="#28FFFFFF"
+                                BorderThickness="1"
+                                CornerRadius="12"
+                                Padding="12"
+                                Margin="0,12,0,0">
+                            <StackPanel>
+                                <TextBlock x:Name="TxtHotkeyTitle" Text="System-Wide Shortcuts" FontWeight="Bold" FontSize="12" Margin="0,0,0,6" />
+                                <TextBlock Text="Ctrl+Shift+Space • Wake / Standby" FontSize="11" Opacity="0.78" Margin="0,2" />
+                                <TextBlock Text="Alt+Shift+Space • Dictate Toggle" FontSize="11" Opacity="0.78" Margin="0,2" />
+                                <TextBlock Text="Ctrl+Shift+G • Show UI Numbers" FontSize="11" Opacity="0.78" Margin="0,2" />
+                            </StackPanel>
+                        </Border>
+
+                        <StackPanel>
+                            <Button x:Name="NavApps" Style="{StaticResource NavRailBtn}" Content="✦  Apps &amp; Voice Nicknames" Click="NavApps_Click" />
+                            <Button x:Name="NavVoices" Style="{StaticResource NavRailBtn}" Content="🎙  Human Talkback Voices" Click="NavVoices_Click" />
+                            <Button x:Name="NavContext" Style="{StaticResource NavRailBtn}" Content="⚡  Smart Context &amp; Standby" Click="NavContext_Click" />
+                            <Button x:Name="NavModels" Style="{StaticResource NavRailBtn}" Content="🧠  Local AI &amp; System Blend" Click="NavModels_Click" />
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
+
+                <!-- Animated Content Stage -->
+                <Grid x:Name="AnimatedStage" Grid.Column="1" Margin="24,20">
+                    <Grid.RenderTransform>
+                        <TranslateTransform x:Name="StageSlide" Y="0" />
+                    </Grid.RenderTransform>
+
+                    <!-- PANEL 0: INSTALLED APPS & CUSTOM VOICE RENAMING -->
+                    <Grid x:Name="PanelApps" Visibility="Visible">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+
+                        <StackPanel Grid.Row="0" Margin="0,0,0,14">
+                            <TextBlock Text="Auto-Recognized Installed Apps &amp; Voice Nicknames" FontSize="20" FontWeight="Bold" />
+                            <TextBlock Text="Give any app an effortless custom voice name (comma-separated, any language)—e.g. set 'code' on Visual Studio Code so saying 'Open code' launches it immediately."
+                                       Opacity="0.74" FontSize="12.5" Margin="0,4,0,0" TextWrapping="Wrap" />
+                        </StackPanel>
+
+                        <Grid Grid.Row="1" Margin="0,0,0,12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBox x:Name="TxtAppSearch" Grid.Column="0" TextChanged="TxtAppSearch_TextChanged" />
+                            <TextBlock x:Name="LblAppCount" Grid.Column="1" VerticalAlignment="Center" Foreground="#38BDF8" FontWeight="SemiBold" Margin="14,0" />
+                            <Button Grid.Column="2" Style="{StaticResource SecondaryBtn}" Content="↻ Rescan Installed Apps" Click="BtnRescanApps_Click" />
+                        </Grid>
+
+                        <Border Grid.Row="2" Background="#16FFFFFF" BorderBrush="#2AFFFFFF" BorderThickness="1" CornerRadius="14" Padding="10">
+                            <ListBox x:Name="LstApps"
+                                     Background="Transparent"
+                                     BorderThickness="0"
+                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                <ListBox.ItemContainerStyle>
+                                    <Style TargetType="ListBoxItem">
+                                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                        <Setter Property="Background" Value="Transparent" />
+                                        <Setter Property="Padding" Value="3,4" />
+                                    </Style>
+                                </ListBox.ItemContainerStyle>
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Background="#220F172A" BorderBrush="#30FFFFFF" BorderThickness="1" CornerRadius="11" Padding="13,9">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="36" />
+                                                    <ColumnDefinition Width="235" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+
+                                                <Image Grid.Column="0" Source="{Binding IconImage}" Width="26" Height="26" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality" />
+
+                                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="8,0,12,0">
+                                                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock Text="{Binding LaunchKind}" FontSize="11" Opacity="0.62" />
+                                                </StackPanel>
+
+                                                <TextBox Grid.Column="2"
+                                                         Text="{Binding CustomNicknames, UpdateSourceTrigger=PropertyChanged}"
+                                                         VerticalAlignment="Center"
+                                                         Margin="0,0,10,0"
+                                                         ToolTip="Custom voice nickname(s), e.g. code, studio, browser" />
+
+                                                <Button Grid.Column="3" Style="{StaticResource SecondaryBtn}" Content="Save Alias" Tag="{Binding}" Margin="0,0,7,0" Click="BtnSaveAppAlias_Click" />
+                                                <Button Grid.Column="4" Style="{StaticResource PrimaryBtn}" Content="Launch" Tag="{Binding}" Padding="13,7" Click="BtnLaunchAppRow_Click" />
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                        </Border>
+                    </Grid>
+
+                    <!-- PANEL 1: REAL HUMAN TALKBACK VOICES -->
+                    <Grid x:Name="PanelVoices" Visibility="Collapsed">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="335" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+
+                        <!-- Left: Real Human Voices Roster -->
+                        <Border Grid.Column="0" Background="#16FFFFFF" BorderBrush="#2AFFFFFF" BorderThickness="1" CornerRadius="14" Padding="15" Margin="0,0,16,0">
+                            <DockPanel>
+                                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
+                                    <StackPanel>
+                                        <TextBlock Text="Human Voices" FontSize="17" FontWeight="Bold" />
+                                        <TextBlock Text="24 kHz Kokoro-82M Neural Studio" FontSize="11.5" Foreground="#34D399" />
+                                    </StackPanel>
+                                    <Button DockPanel.Dock="Right" Style="{StaticResource PrimaryBtn}" Content="+ Custom" Padding="11,6" VerticalAlignment="Center" Click="BtnNewVoice_Click" />
+                                </DockPanel>
+
+                                <ListBox x:Name="LstVoices"
+                                         Background="Transparent"
+                                         BorderThickness="0"
+                                         SelectionChanged="LstVoices_SelectionChanged">
+                                    <ListBox.ItemContainerStyle>
+                                        <Style TargetType="ListBoxItem">
+                                            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                            <Setter Property="Padding" Value="2,4" />
+                                        </Style>
+                                    </ListBox.ItemContainerStyle>
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border Background="#240F172A" BorderBrush="#33FFFFFF" BorderThickness="1" CornerRadius="10" Padding="12,9">
+                                                <StackPanel>
+                                                    <TextBlock Text="{Binding Name}" FontWeight="Bold" />
+                                                    <TextBlock Text="{Binding Subtitle}" FontSize="11" Foreground="#38BDF8" Margin="0,2,0,0" />
+                                                </StackPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+                            </DockPanel>
+                        </Border>
+
+                        <!-- Right: Human Voice Customization & Live Audition -->
+                        <Border Grid.Column="1" Background="#16FFFFFF" BorderBrush="#2AFFFFFF" BorderThickness="1" CornerRadius="14" Padding="20">
+                            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                <StackPanel>
+                                    <TextBlock Text="Lifelike Human Talkback Studio" FontSize="18" FontWeight="Bold" Margin="0,0,0,4" />
+                                    <TextBlock Text="Powered locally by Kokoro-82M neural speech—natural breath, warmth, and human intonation without robotic TTS artifacts."
+                                               Opacity="0.74" FontSize="12.5" Margin="0,0,0,14" TextWrapping="Wrap" />
+
+                                    <CheckBox x:Name="ChkTalkbackMaster"
+                                              Style="{StaticResource PillToggleSwitch}"
+                                              Content="Speak back naturally on commands &amp; wake/standby"
+                                              Margin="0,0,0,16"
+                                              Checked="ChkTalkbackMaster_Changed"
+                                              Unchecked="ChkTalkbackMaster_Changed" />
+
+                                    <Grid Margin="0,0,0,12">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0" Margin="0,0,8,0">
+                                            <TextBlock Text="Voice Persona Name" FontSize="12" Opacity="0.75" Margin="0,0,0,5" />
+                                            <TextBox x:Name="TxtVoiceName" />
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="1" Margin="8,0,0,0">
+                                            <TextBlock Text="Base Real-Human Speaker" FontSize="12" Opacity="0.75" Margin="0,0,0,5" />
+                                            <ComboBox x:Name="CmbKokoroSpeaker" Height="34">
+                                                <ComboBoxItem Content="Heart — Warm &amp; Expressive Woman (US)" Tag="af_heart" />
+                                                <ComboBoxItem Content="Michael — Friendly Grounded Man (US)" Tag="am_michael" />
+                                                <ComboBoxItem Content="Bella — Smooth Conversational Woman (US)" Tag="af_bella" />
+                                                <ComboBoxItem Content="Liam — Clear Modern Man (US)" Tag="am_liam" />
+                                                <ComboBoxItem Content="Nicole — Calm Soft-Spoken Woman (US)" Tag="af_nicole" />
+                                                <ComboBoxItem Content="Sarah — Articulate Assistant Woman (US)" Tag="af_sarah" />
+                                                <ComboBoxItem Content="Nova — Bright Studio Woman (US)" Tag="af_nova" />
+                                                <ComboBoxItem Content="Puck — Upbeat Dynamic Man (US)" Tag="am_puck" />
+                                                <ComboBoxItem Content="Adam — Deep Confident Narrator (US)" Tag="am_adam" />
+                                                <ComboBoxItem Content="Emma — Articulate Woman (British)" Tag="bf_emma" />
+                                                <ComboBoxItem Content="George — Warm Gentleman (British)" Tag="bm_george" />
+                                                <ComboBoxItem Content="Daniel — Crisp Studio Man (British)" Tag="bm_daniel" />
+                                            </ComboBox>
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <Grid Margin="0,0,0,12">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0" Margin="0,0,10,0">
+                                            <TextBlock x:Name="LblSpeed" Text="Natural Speaking Pace: 1.03x" FontSize="12" Foreground="#38BDF8" />
+                                            <Slider x:Name="SldSpeed" Minimum="0.75" Maximum="1.45" TickFrequency="0.03" IsSnapToTickEnabled="True" ValueChanged="VoiceSlider_Changed" />
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="1" Margin="10,0,0,0">
+                                            <TextBlock x:Name="LblVol" Text="Voice Volume: 95%" FontSize="12" Foreground="#38BDF8" />
+                                            <Slider x:Name="SldVol" Minimum="25" Maximum="100" TickFrequency="5" IsSnapToTickEnabled="True" ValueChanged="VoiceSlider_Changed" />
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <Grid Margin="0,0,0,14">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0" Margin="0,0,10,0">
+                                            <TextBlock x:Name="LblBass" Text="Studio Warmth (Low EQ): 0.0 dB" FontSize="12" Opacity="0.82" />
+                                            <Slider x:Name="SldBass" Minimum="-4" Maximum="8" TickFrequency="0.5" IsSnapToTickEnabled="True" ValueChanged="VoiceSlider_Changed" />
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="1" Margin="10,0,0,0">
+                                            <TextBlock x:Name="LblPitch" Text="Fine Pitch Tune: 0.0 st (0 = Pure Human)" FontSize="12" Opacity="0.82" />
+                                            <Slider x:Name="SldPitch" Minimum="-4" Maximum="4" TickFrequency="0.5" IsSnapToTickEnabled="True" ValueChanged="VoiceSlider_Changed" />
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <StackPanel Margin="0,0,0,14">
+                                        <TextBlock Text="Optional Spoken Greeting Prefix (e.g. 'Sure thing.')" FontSize="12" Opacity="0.75" Margin="0,0,0,5" />
+                                        <TextBox x:Name="TxtVoicePrefix" />
+                                    </StackPanel>
+
+                                    <Border Background="#18000000" BorderBrush="#2CFFFFFF" BorderThickness="1" CornerRadius="11" Padding="13" Margin="0,0,0,14">
+                                        <StackPanel>
+                                            <DockPanel>
+                                                <TextBlock Text="Or Use Your Own Recorded Real Voice Clip" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                                <Button x:Name="BtnRecClip" DockPanel.Dock="Right" Style="{StaticResource SecondaryBtn}" Content="● Record 3s Mic Clip" Click="BtnRecClip_Click" />
+                                            </DockPanel>
+                                            <CheckBox x:Name="ChkUseClip" Style="{StaticResource PillToggleSwitch}" Content="Play recorded clip for confirmations" Margin="0,10,0,0" />
+                                            <TextBlock x:Name="LblClipPath" Text="" FontSize="11" Opacity="0.6" Margin="0,4,0,0" TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
+                                    </Border>
+
+                                    <DockPanel Margin="0,0,0,16">
+                                        <Button x:Name="BtnPreviewVoice" DockPanel.Dock="Right" Style="{StaticResource SecondaryBtn}" Content="▶ Audition Human Voice" Margin="10,0,0,0" Click="BtnPreviewVoice_Click" />
+                                        <TextBox x:Name="TxtSampleSpeech" Text="Hey! I'm right here at the top of your screen whenever you want to open an app or dictate." />
+                                    </DockPanel>
+
+                                    <StackPanel Orientation="Horizontal">
+                                        <Button Style="{StaticResource PrimaryBtn}" Content="Activate This Voice" Click="BtnSaveVoice_Click" Margin="0,0,10,0" />
+                                        <Button x:Name="BtnDeleteVoice" Style="{StaticResource SecondaryBtn}" Content="Delete Custom Voice" Click="BtnDeleteVoice_Click" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </ScrollViewer>
+                        </Border>
+                    </Grid>
+
+                    <!-- PANEL 2: SMART CONTEXT, STANDBY & CUSTOM MACROS -->
+                    <Grid x:Name="PanelContext" Visibility="Collapsed">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+
+                        <Border Grid.Column="0" Background="#16FFFFFF" BorderBrush="#2AFFFFFF" BorderThickness="1" CornerRadius="14" Padding="18" Margin="0,0,14,0">
+                            <DockPanel>
+                                <StackPanel DockPanel.Dock="Top">
+                                    <TextBlock Text="Smart Context &amp; Standby Lifecycle" FontSize="18" FontWeight="Bold" />
+                                    <TextBlock Text="VoxPilot inspects Windows UIAutomation focus automatically: it types naturally when an input is focused and executes OS actions otherwise."
+                                               Opacity="0.74" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,14" />
+
+                                    <CheckBox x:Name="ChkAutoCap"
+                                              Style="{StaticResource PillToggleSwitch}"
+                                              Content="Auto-capitalize sentences &amp; smart punctuation"
+                                              Margin="0,0,0,14"
+                                              Checked="ChkAutoCap_Changed"
+                                              Unchecked="ChkAutoCap_Changed" />
+
+                                    <TextBlock Text="Wake Phrases from Standby (comma-separated)" FontSize="12" Opacity="0.75" Margin="0,0,0,4" />
+                                    <TextBox x:Name="TxtWakePhrases" Margin="0,0,0,10" />
+
+                                    <TextBlock Text="Standby / Sleep Phrases (comma-separated)" FontSize="12" Opacity="0.75" Margin="0,0,0,4" />
+                                    <TextBox x:Name="TxtSleepPhrases" Margin="0,0,0,10" />
+
+                                    <Button Style="{StaticResource SecondaryBtn}" Content="Save Wake &amp; Standby Phrases" HorizontalAlignment="Left" Click="BtnSaveStandbyPhrases_Click" Margin="0,0,0,16" />
+
+                                    <TextBlock Text="Live Voice Simulator" FontWeight="Bold" FontSize="13.5" Margin="0,0,0,6" />
+                                    <DockPanel Margin="0,0,0,10">
+                                        <Button DockPanel.Dock="Right" Style="{StaticResource PrimaryBtn}" Content="Run" Margin="8,0,0,0" Click="BtnSimulateCmd_Click" />
+                                        <TextBox x:Name="TxtSimulateCmd" ToolTip="Try: 'open calculator', 'standby', 'hey pilot open notepad', 'show numbers'" />
+                                    </DockPanel>
+                                </StackPanel>
+
+                                <Border Background="#1A000000" BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="10" Padding="8">
+                                    <ListBox x:Name="LstHistory" Background="Transparent" BorderThickness="0" Foreground="#CBD5E1" FontSize="12" />
+                                </Border>
+                            </DockPanel>
+                        </Border>
+
+                        <Border Grid.Column="1" Background="#16FFFFFF" BorderBrush="#2AFFFFFF" BorderThickness="1" CornerRadius="14" Padding="18">
+                            <DockPanel>
+                                <StackPanel DockPanel.Dock="Top" Margin="0,0,0,12">
+                                    <TextBlock Text="Custom Multilingual Voice Macros" FontSize="18" FontWeight="Bold" Margin="0,0,0,10" />
+                                    <TextBlock Text="When I say:" FontSize="12" Opacity="0.75" />
+                                    <TextBox x:Name="TxtMacroPhrase" Margin="0,4,0,10" />
+
+                                    <Grid Margin="0,0,0,10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="150" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <ComboBox x:Name="CmbMacroType" Grid.Column="0" Height="34" SelectedIndex="0" Margin="0,0,8,0">
+                                            <ComboBoxItem Content="LaunchApp" />
+                                            <ComboBoxItem Content="Shortcut" />
+                                            <ComboBoxItem Content="OpenUrl" />
+                                            <ComboBoxItem Content="TypeText" />
+                                            <ComboBoxItem Content="Shell" />
+                                        </ComboBox>
+                                        <TextBox x:Name="TxtMacroTarget" Grid.Column="1" />
+                                    </Grid>
+
+                                    <TextBlock Text="Spoken Human Confirmation:" FontSize="12" Opacity="0.75" />
+                                    <DockPanel Margin="0,4,0,0">
+                                        <Button DockPanel.Dock="Right" Style="{StaticResource PrimaryBtn}" Content="+ Add Macro" Margin="8,0,0,0" Click="BtnAddMacro_Click" />
+                                        <TextBox x:Name="TxtMacroReply" />
+                                    </DockPanel>
+                                </StackPanel>
+
+                                <ListBox x:Name="LstMacros" Background="#1A000000" BorderBrush="#26FFFFFF" BorderThickness="1" Foreground="White">
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <DockPanel Margin="4,5">
+                                                <Button DockPanel.Dock="Right" Style="{StaticResource SecondaryBtn}" Content="Delete" Padding="9,4" Tag="{Binding}" Click="BtnDeleteMacro_Click" />
+                                                <StackPanel>
+                                                    <TextBlock Text="{Binding Phrase}" FontWeight="Bold" Foreground="#38BDF8" />
+                                                    <TextBlock Text="{Binding Target}" FontSize="11.5" Opacity="0.7" />
+                                                </StackPanel>
+                                            </DockPanel>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+                            </DockPanel>
+                        </Border>
+                    </Grid>
+
+                    <!-- PANEL 3: LOCAL AI MODELS & WINDOWS UI BLEND -->
+                    <Grid x:Name="PanelModels" Visibility="Collapsed">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+
+                        <Border Grid.Column="0" Background="#16FFFFFF" BorderBrush="#2AFFFFFF" BorderThickness="1" CornerRadius="14" Padding="20" Margin="0,0,14,0">
+                            <StackPanel>
+                                <TextBlock Text="Audio Input &amp; Local AI Engine" FontSize="18" FontWeight="Bold" Margin="0,0,0,6" />
+                                <TextBlock Text="Choose your physical microphone input device, recognition model, and active UI/voice language."
+                                           Opacity="0.74" FontSize="12.5" TextWrapping="Wrap" Margin="0,0,0,14" />
+
+                                <TextBlock Text="Microphone Input Device" FontSize="12" Opacity="0.75" Margin="0,0,0,5" />
+                                <ComboBox x:Name="CmbInputMic" Height="36" Margin="0,0,0,14" SelectionChanged="CmbInputMic_SelectionChanged" />
+
+                                <TextBlock Text="Select Local Recognition Model" FontSize="12" Opacity="0.75" Margin="0,0,0,5" />
+                                <ComboBox x:Name="CmbModel" Height="36" Margin="0,0,0,14">
+                                    <ComboBoxItem Content="Whisper Tiny INT8 (~41 MB • Cached • Best for Low-End PCs)" Tag="whisper-tiny" />
+                                    <ComboBoxItem Content="Whisper Base INT8 (~77 MB • Balanced Multilingual)" Tag="whisper-base" />
+                                    <ComboBoxItem Content="Whisper Small INT8 (~245 MB • High Studio Accuracy)" Tag="whisper-small" />
+                                    <ComboBoxItem Content="Windows Offline SAPI (0 MB Download • Ultra-Light)" Tag="windows-sapi" />
+                                </ComboBox>
+
+                                <TextBlock Text="Active Language (Morphs UI &amp; Human Talkback Voice!)" FontSize="12" Opacity="0.75" Margin="0,0,0,5" />
+                                <ComboBox x:Name="CmbLanguage" Height="36" Margin="0,0,0,14" SelectionChanged="CmbLanguage_SelectionChanged" />
+
+                                <CheckBox x:Name="ChkTranslateEng"
+                                          Style="{StaticResource PillToggleSwitch}"
+                                          Content="Translate foreign speech directly into English commands"
+                                          Margin="0,0,0,18" />
+
+                                <Button Style="{StaticResource PrimaryBtn}" Content="Apply &amp; Load Selected Model" HorizontalAlignment="Left" Click="BtnApplyModel_Click" />
+                                <TextBlock x:Name="LblModelStatus" Text="" Foreground="#34D399" FontSize="12.5" Margin="0,12,0,0" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Border>
+
+                        <Border Grid.Column="1" Background="#16FFFFFF" BorderBrush="#2AFFFFFF" BorderThickness="1" CornerRadius="14" Padding="20">
+                            <StackPanel>
+                                <TextBlock Text="Windows UI Blending &amp; Low-End PC Tuning" FontSize="18" FontWeight="Bold" Margin="0,0,0,14" />
+
+                                <CheckBox x:Name="ChkEcoMode"
+                                          Style="{StaticResource PillToggleSwitch}"
+                                          Content="Eco / Low-End PC Mode (2 CPU threads, low-power idle)"
+                                          Margin="0,0,0,12"
+                                          Checked="PerfOption_Changed"
+                                          Unchecked="PerfOption_Changed" />
+
+                                <CheckBox x:Name="ChkReserveDock"
+                                          Style="{StaticResource PillToggleSwitch}"
+                                          Content="Dock Top Bar (Maximized windows snap cleanly underneath)"
+                                          Margin="0,0,0,18"
+                                          Checked="PerfOption_Changed"
+                                          Unchecked="PerfOption_Changed" />
+
+                                <TextBlock x:Name="LblVad" Text="Microphone Speech Sensitivity Gate: 0.015" FontSize="12" Foreground="#38BDF8" />
+                                <Slider x:Name="SldVad" Minimum="0.005" Maximum="0.055" TickFrequency="0.002" IsSnapToTickEnabled="True" Margin="0,5,0,14" ValueChanged="VadSlider_Changed" />
+
+                                <TextBlock x:Name="LblHold" Text="End-of-Speech Pause Cutoff: 680 ms" FontSize="12" Foreground="#38BDF8" />
+                                <Slider x:Name="SldHold" Minimum="400" Maximum="1500" TickFrequency="50" IsSnapToTickEnabled="True" Margin="0,5,0,18" ValueChanged="VadSlider_Changed" />
+
+                                <Border Background="#1A000000" BorderBrush="#2AFFFFFF" BorderThickness="1" CornerRadius="12" Padding="15">
+                                    <StackPanel>
+                                        <TextBlock Text="Live System &amp; Accent Synchronization" FontWeight="Bold" Margin="0,0,0,6" />
+                                        <TextBlock x:Name="LblRamTelemetry" Text="Inspecting memory..." Foreground="#34D399" FontSize="12.5" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+                </Grid>
+            </Grid>
+        </Grid>
+    </Border>
+</Window>
