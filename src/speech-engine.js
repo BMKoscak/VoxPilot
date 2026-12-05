@@ -3,7 +3,7 @@ import os from 'node:os';
 import fs from 'node:fs/promises';
 import { EventEmitter } from 'node:events';
 import { fileURLToPath } from 'node:url';
-import { pipeline, env } from '@huggingface/transformers';
+import { pipeline, env, LogitsProcessor } from '@huggingface/transformers';
 import { preprocessPcm16k, writeWav16kMono } from './audio-utils.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -146,8 +146,12 @@ export class LocalSpeechEngine extends EventEmitter {
         await fs.mkdir(MODELS_DIR, { recursive: true });
         this.status = 'downloading';
         this.lastError = null;
+        // Thread count dominates Whisper latency on CPU. Eco mode used to pin 2 threads,
+        // which made every command take seconds; use half the cores in eco, almost all otherwise.
         const cpuCount = Math.max(1, os.cpus().length);
-        const intraThreads = ecoMode ? Math.min(2, cpuCount) : Math.min(4, cpuCount);
+        const intraThreads = ecoMode
+          ? Math.max(2, Math.min(4, Math.floor(cpuCount / 2)))
+          : Math.max(2, Math.min(8, cpuCount - 1));
 
         this.emit('status', {
           status: 'downloading',
@@ -257,44 +261,52 @@ export class LocalSpeechEngine extends EventEmitter {
       let detectedLang = langCode !== 'auto' ? langCode : 'en';
 
       if (!langEntry.whisper && cleaned.pcm.length <= 16000 * 30) {
-        // Single-pass 99-language Whisper auto-detection + exact <|lang|> token extraction!
+        // Single-pass auto-detection. transformers.js ignores `forced_decoder_ids`, so a custom
+        // logits processor restricts the language token to the user's likely languages
+        // (e.g. Slovenian + English) and then forces the task / no-timestamps tokens.
+        const gc = asr.model.generation_config || {};
+        const langToId = gc.lang_to_id || {};
+        const allowedCodes = Array.isArray(options.autoLanguages) ? options.autoLanguages : [];
+        let allowedIds = allowedCodes
+          .map((c) => langToId[`<|${String(c).toLowerCase()}|>`])
+          .filter((v) => v !== undefined);
+        if (allowedIds.length === 0) allowedIds = Object.values(langToId);
+        const taskToId = gc.task_to_id || {};
+        const taskId = taskToId[translateToEnglish ? 'translate' : 'transcribe'];
+        const startId = gc.decoder_start_token_id ?? 50258;
+
         const feat = await asr.processor(cleaned.pcm);
         const seq = await asr.model.generate({
           inputs: feat.input_features,
-          decoder_input_ids: [50258],
-          forced_decoder_ids: [
-            [1, null],
-            [2, translateToEnglish ? 50358 : 50359],
-            [3, 50363]
-          ],
-          max_new_tokens: 128
+          decoder_input_ids: [startId],
+          logits_processor: [new WhisperLanguageGate(allowedIds, taskId, gc.no_timestamps_token_id, gc.eos_token_id)],
+          max_new_tokens: 160
         });
         const tokenIds = seq[0].tolist().map(Number);
         if (tokenIds.length > 1) {
-          const langTok = asr.tokenizer.decode([tokenIds[1]], { skip_special_tokens: false });
-          const match = langTok.match(/^<\|([a-z]{2,3})\|>$/i);
+          const idToLang = new Map(Object.entries(langToId).map(([tok, id]) => [Number(id), tok]));
+          const langTok = idToLang.get(tokenIds[1]) || asr.tokenizer.decode([tokenIds[1]], { skip_special_tokens: false });
+          const match = String(langTok).match(/^<\|([a-z]{2,3})\|>$/i);
           if (match) {
             detectedLang = match[1].toLowerCase();
           }
         }
         rawTranscript = asr.tokenizer.decode(tokenIds, { skip_special_tokens: true });
       } else {
+        const isLong = cleaned.pcm.length > 16000 * 30;
         const whisperOpts = {
-          chunk_length_s: 30,
-          stride_length_s: 5,
           return_timestamps: false,
+          max_new_tokens: 160,
           task: translateToEnglish ? 'translate' : 'transcribe'
         };
-        if (langEntry.whisper) {
-          whisperOpts.language = langEntry.whisper;
-        } else {
-          whisperOpts.decoder_input_ids = [50258];
-          whisperOpts.forced_decoder_ids = [
-            [1, null],
-            [2, translateToEnglish ? 50358 : 50359],
-            [3, 50363]
-          ];
+        if (isLong) {
+          whisperOpts.chunk_length_s = 30;
+          whisperOpts.stride_length_s = 5;
         }
+        // Long auto-detect audio (>30 s) falls back to the user's last detected language.
+        whisperOpts.language = langEntry.whisper
+          || (SUPPORTED_LANGUAGES.find((l) => l.code === options.fallbackLanguage)?.whisper)
+          || 'english';
         const out = await asr(cleaned.pcm, whisperOpts);
         rawTranscript = out?.text || '';
       }
@@ -346,6 +358,59 @@ export class LocalSpeechEngine extends EventEmitter {
   }
 }
 
+/**
+ * Whisper decoder prefix control for auto-detect mode:
+ *   step 1 (<|lang|>)        -> only the allowed language tokens
+ *   step 2 (<|task|>)        -> forced transcribe / translate
+ *   step 3 (<|notimestamps|>) -> forced
+ *   step 4 (first text token) -> no immediate end-of-text
+ */
+class WhisperLanguageGate extends LogitsProcessor {
+  constructor(allowedLangIds, taskId, noTimestampsId, eosId) {
+    super();
+    this.allowed = new Set(allowedLangIds.map(Number));
+    this.taskId = taskId;
+    this.noTimestampsId = noTimestampsId;
+    this.eosId = Array.isArray(eosId) ? eosId[0] : eosId;
+  }
+
+  _call(inputIds, logits) {
+    for (let i = 0; i < inputIds.length; i++) {
+      const len = inputIds[i].length;
+      const data = /** @type {Float32Array} */ (logits[i].data);
+      if (len === 1) {
+        for (let t = 0; t < data.length; t++) {
+          if (!this.allowed.has(t)) data[t] = -Infinity;
+        }
+      } else if (len === 2 && this.taskId != null) {
+        forceToken(data, this.taskId);
+      } else if (len === 3 && this.noTimestampsId != null) {
+        forceToken(data, this.noTimestampsId);
+      } else if (len === 4 && this.eosId != null) {
+        data[Number(this.eosId)] = -Infinity;
+      }
+    }
+    return logits;
+  }
+}
+
+function forceToken(data, tokenId) {
+  const keep = Number(tokenId);
+  for (let t = 0; t < data.length; t++) {
+    if (t !== keep) data[t] = -Infinity;
+  }
+  data[keep] = 0;
+}
+
+// Phrases Whisper invents on silence / breathing / keyboard noise (it was trained on subtitled video).
+const HALLUCINATION_ONLY = [
+  /^thank you\.?$/i, /^thanks for watching!?\.?$/i, /^thank you for watching!?\.?$/i,
+  /^please subscribe.*$/i, /^subtitles by.*$/i, /amara\.org/i, /^you$/i, /^bye\.?$/i,
+  /^hvala\.?$/i, /^hvala za ogled\.?$/i, /^hvala za pozornost\.?$/i, /^podnapis.*$/i,
+  /^prevedl.*$/i, /^vielen dank\.?$/i, /^untertitel.*$/i, /^gracias\.?$/i,
+  /^\.+$/, /^…$/
+];
+
 function cleanWhisperHallucinations(text) {
   if (!text) return '';
   const stripped = text
@@ -354,6 +419,8 @@ function cleanWhisperHallucinations(text) {
     .replace(/\[Silence\]/gi, '')
     .replace(/^\s*\[.*?\]\s*$/g, '')
     .replace(/^\s*\(.*?\)\s*$/g, '')
+    .replace(/\s+/g, ' ')
     .trim();
+  if (HALLUCINATION_ONLY.some((re) => re.test(stripped))) return '';
   return stripped;
 }

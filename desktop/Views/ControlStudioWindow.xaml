@@ -778,13 +778,16 @@
                                 <TextBlock Text="Select Local Recognition Model" FontSize="12" Opacity="0.75" Margin="0,0,0,5" />
                                 <ComboBox x:Name="CmbModel" Height="36" Margin="0,0,0,14">
                                     <ComboBoxItem Content="Whisper Tiny INT8 (~41 MB • Cached • Best for Low-End PCs)" Tag="whisper-tiny" />
-                                    <ComboBoxItem Content="Whisper Base INT8 (~77 MB • Balanced Multilingual)" Tag="whisper-base" />
-                                    <ComboBoxItem Content="Whisper Small INT8 (~245 MB • High Studio Accuracy)" Tag="whisper-small" />
+                                    <ComboBoxItem Content="Whisper Base INT8 (~77 MB • Recommended • ~2 s per command)" Tag="whisper-base" />
+                                    <ComboBoxItem Content="Whisper Small INT8 (~245 MB • More accurate, 4× slower on laptops)" Tag="whisper-small" />
                                     <ComboBoxItem Content="Windows Offline SAPI (0 MB Download • Ultra-Light)" Tag="windows-sapi" />
                                 </ComboBox>
 
                                 <TextBlock Text="Active Language (Morphs UI &amp; Human Talkback Voice!)" FontSize="12" Opacity="0.75" Margin="0,0,0,5" />
                                 <ComboBox x:Name="CmbLanguage" Height="36" Margin="0,0,0,14" SelectionChanged="CmbLanguage_SelectionChanged" />
+
+                                <TextBlock Text="Auto-detect chooses between (comma-separated codes, e.g. sl, en)" FontSize="12" Opacity="0.75" Margin="0,0,0,5" />
+                                <TextBox x:Name="TxtAutoLanguages" Height="32" Margin="0,0,0,14" VerticalContentAlignment="Center" Padding="8,0" LostFocus="TxtAutoLanguages_LostFocus" />
 
                                 <CheckBox x:Name="ChkTranslateEng"
                                           Style="{StaticResource PillToggleSwitch}"
@@ -802,7 +805,7 @@
 
                                 <CheckBox x:Name="ChkEcoMode"
                                           Style="{StaticResource PillToggleSwitch}"
-                                          Content="Eco / Low-End PC Mode (2 CPU threads, low-power idle)"
+                                          Content="Eco / Low-End PC Mode (fewer CPU threads, slower recognition)"
                                           Margin="0,0,0,12"
                                           Checked="PerfOption_Changed"
                                           Unchecked="PerfOption_Changed" />
@@ -818,7 +821,7 @@
                                 <Slider x:Name="SldVad" Minimum="0.005" Maximum="0.055" TickFrequency="0.002" IsSnapToTickEnabled="True" Margin="0,5,0,14" ValueChanged="VadSlider_Changed" />
 
                                 <TextBlock x:Name="LblHold" Text="End-of-Speech Pause Cutoff: 680 ms" FontSize="12" Foreground="#38BDF8" />
-                                <Slider x:Name="SldHold" Minimum="400" Maximum="1500" TickFrequency="50" IsSnapToTickEnabled="True" Margin="0,5,0,18" ValueChanged="VadSlider_Changed" />
+                                <Slider x:Name="SldHold" Minimum="300" Maximum="1500" TickFrequency="50" IsSnapToTickEnabled="True" Margin="0,5,0,18" ValueChanged="VadSlider_Changed" />
 
                                 <Border Background="#1A000000" BorderBrush="#2AFFFFFF" BorderThickness="1" CornerRadius="12" Padding="15">
                                     <StackPanel>

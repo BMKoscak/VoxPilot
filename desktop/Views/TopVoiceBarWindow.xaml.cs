@@ -1,6 +1,7 @@
 using System;
 using System.Drawing;
 using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Forms;
@@ -38,8 +39,11 @@ public partial class TopVoiceBarWindow : Window
     private FocusContextInfo _latestFocus = new();
     private double _smoothedRms;
     private double _animLevel;
-    private bool _isTranscribing;
+    private volatile bool _isTranscribing;
     private bool _exiting;
+    private readonly SemaphoreSlim _transcribeGate = new(1, 1);
+    private int _queuedUtterances;
+    private string _pendingDetectedLanguage = "";
 
     private const int WM_HOTKEY = 0x0312;
     private const uint MOD_ALT = 0x0001;
@@ -67,7 +71,8 @@ public partial class TopVoiceBarWindow : Window
             SelectedDeviceId = Config.InputDeviceId
         };
         WhisperClient = new LocalWhisperClient(_projectRoot);
-        Brain = new SmartVoiceBrain(OsController);
+        Brain = new SmartVoiceBrain(OsController, Path.Combine(_projectRoot, "data"));
+        Brain.Skills.Announce += OnAssistantAnnounce;
         _overlayWindow = new ScreenOverlayWindow(OsController);
 
         SourceInitialized += OnBarSourceInitialized;
@@ -207,7 +212,7 @@ public partial class TopVoiceBarWindow : Window
             {
                 if (pct < 100 && !string.IsNullOrWhiteSpace(detail))
                 {
-                    AnimateBannerMessage($"Local AI: {detail}");
+                    AnimateBannerMessage($"{L("Local AI")}: {detail}");
                 }
             });
         };
@@ -220,7 +225,7 @@ public partial class TopVoiceBarWindow : Window
         contextTimer.Tick += (_, _) => RefreshSmartFocusContext();
         contextTimer.Start();
 
-        AnimateBannerMessage("Indexing installed Windows apps & warming local Whisper + Kokoro human voice...");
+        AnimateBannerMessage(L("Indexing installed Windows apps & warming local Whisper + Kokoro human voice..."));
         var activeVoice = Config.GetActiveVoice();
         _ = Task.Run(async () =>
         {
@@ -228,7 +233,7 @@ public partial class TopVoiceBarWindow : Window
             await WhisperClient.StartAsync(Config.ModelId, Config.EcoMode, activeVoice.KokoroVoiceId);
             Dispatcher.Invoke(() =>
             {
-                AnimateBannerMessage($"Ready • {OsController.InstalledApps.Count} apps indexed • Focus any input to auto-type, or say \"Open ...\"");
+                AnimateBannerMessage($"{L("Ready")} • {OsController.InstalledApps.Count} {L("apps indexed")} • {L("Focus any input to auto-type, or say \"Open ...\"")}");
                 _studioWindow?.RefreshAppsList();
             });
         });
@@ -331,8 +336,30 @@ public partial class TopVoiceBarWindow : Window
         BtnVoiceQuick.Content = Config.TalkbackEnabled ? $"🔊 {shortVoice}" : $"🔇 {shortVoice}";
 
         RefreshSmartFocusContext();
+        LocalizeChrome();
         _studioWindow?.ApplyLocalizedUi(loc);
     }
+
+    private string _chromeLang = "";
+
+    /// <summary>Tooltips + tray menu follow the active language (only re-done when it changes).</summary>
+    private void LocalizeChrome()
+    {
+        string lang = Config.EffectiveUiLanguage;
+        if (lang == _chromeLang) return;
+        _chromeLang = lang;
+        UiText.ApplyToTree(this, lang);
+        UiText.ApplyToTree(_overlayWindow, lang);
+        if (_trayIcon?.ContextMenuStrip != null)
+        {
+            foreach (ToolStripItem item in _trayIcon.ContextMenuStrip.Items)
+            {
+                if (item.Tag is string english) item.Text = UiText.T(english, lang);
+            }
+        }
+    }
+
+    private string L(string english) => UiText.T(english, Config.EffectiveUiLanguage);
 
     private void RefreshSmartFocusContext()
     {
@@ -398,7 +425,7 @@ public partial class TopVoiceBarWindow : Window
             {
                 AudioService.StopMicrophone();
                 CurrentState = ListeningState.Off;
-                AnimateBannerMessage("Microphone off • Click Listening pill or press Ctrl+Shift+Space to wake");
+                AnimateBannerMessage(L("Microphone off • Click Listening pill or press Ctrl+Shift+Space to wake"));
             }
             else
             {
@@ -413,11 +440,11 @@ public partial class TopVoiceBarWindow : Window
 
                 if (nextState == ListeningState.Standby)
                 {
-                    AnimateBannerMessage("Standby • Ignoring background speech — say \"Wake up\" or \"Hey Pilot\" anytime");
+                    AnimateBannerMessage(UiLocalizationService.Get(Config.EffectiveUiLanguage).StandbyBanner);
                 }
                 else if (woke)
                 {
-                    AnimateBannerMessage("Awake & listening • Focus any text field to auto-type, or speak a command");
+                    AnimateBannerMessage(L("Awake & listening • Focus any text field to auto-type, or speak a command"));
                 }
             }
         }
@@ -432,41 +459,62 @@ public partial class TopVoiceBarWindow : Window
 
     private async void OnUtteranceCapturedAsync(byte[] pcm16Bytes)
     {
-        if (CurrentState == ListeningState.Off || _isTranscribing) return;
+        if (CurrentState == ListeningState.Off) return;
 
+        // Previously, anything said while the previous phrase was still being transcribed was silently
+        // dropped ("it didn't listen"). Now phrases are queued and processed in order (max 3 waiting).
+        if (Interlocked.Increment(ref _queuedUtterances) > 3)
+        {
+            Interlocked.Decrement(ref _queuedUtterances);
+            return;
+        }
+
+        await _transcribeGate.WaitAsync();
         _isTranscribing = true;
         _ = Dispatcher.BeginInvoke(SyncTopBarLabels);
 
         try
         {
+            if (CurrentState == ListeningState.Off) return;
+
             var stt = await WhisperClient.TranscribePcm16kAsync(
                 pcm16Bytes,
                 Config.ModelId,
                 Config.Language,
                 Config.TranslateToEnglish,
-                Config.EcoMode);
+                Config.EcoMode,
+                Config.EffectiveAutoLanguages,
+                string.IsNullOrWhiteSpace(Config.LastDetectedLanguage) ? "en" : Config.LastDetectedLanguage);
 
             if (stt.Skipped || string.IsNullOrWhiteSpace(stt.Text)) return;
 
             await Dispatcher.InvokeAsync(() =>
             {
-                // Morph UI & Voice language live when in Auto-Detect mode!
-                if (Config.Language == "auto" && !string.IsNullOrWhiteSpace(stt.DetectedLanguage) &&
-                    !string.Equals(Config.LastDetectedLanguage, stt.DetectedLanguage, StringComparison.OrdinalIgnoreCase))
+                // Morph UI & voice language in Auto-Detect mode — but only after the same language was heard
+                // twice in a row, so one misdetected short command doesn't flip the whole UI.
+                if (Config.Language == "auto" && !string.IsNullOrWhiteSpace(stt.DetectedLanguage))
                 {
-                    Config.LastDetectedLanguage = stt.DetectedLanguage;
-                    SyncTopBarLabels();
+                    string det = stt.DetectedLanguage.ToLowerInvariant();
+                    if (det == _pendingDetectedLanguage &&
+                        !string.Equals(Config.LastDetectedLanguage, det, StringComparison.OrdinalIgnoreCase))
+                    {
+                        Config.LastDetectedLanguage = det;
+                        SyncTopBarLabels();
+                    }
+                    _pendingDetectedLanguage = det;
                 }
                 ExecuteRecognizedSpeech(stt.Text, stt.LatencyMs);
             });
         }
         catch (Exception ex)
         {
-            await Dispatcher.InvokeAsync(() => AnimateBannerMessage($"Recognition notice: {ex.Message}"));
+            await Dispatcher.InvokeAsync(() => AnimateBannerMessage($"{UiText.T("Recognition notice", Config.EffectiveUiLanguage)}: {ex.Message}"));
         }
         finally
         {
             _isTranscribing = false;
+            Interlocked.Decrement(ref _queuedUtterances);
+            _transcribeGate.Release();
             _ = Dispatcher.BeginInvoke(SyncTopBarLabels);
         }
     }
@@ -508,14 +556,58 @@ public partial class TopVoiceBarWindow : Window
 
         OnActivityLogged?.Invoke(text, decision.StatusFeedback, latencyMs);
 
-        if (Config.TalkbackEnabled && !string.IsNullOrWhiteSpace(decision.TalkbackText))
+        // Assistant answers are spoken even with action talkback off when they ARE the answer (time, weather...).
+        bool isAnswer = decision.ActionCategory == "Assistant";
+        if ((Config.TalkbackEnabled || isAnswer) && !string.IsNullOrWhiteSpace(decision.TalkbackText))
         {
-            var voice = Config.GetActiveVoice();
-            string spoken = string.IsNullOrWhiteSpace(voice.PrefixPhrase)
-                ? decision.TalkbackText
-                : $"{voice.PrefixPhrase.Trim()} {decision.TalkbackText}";
-            _ = AudioService.SpeakTalkbackAsync(spoken, voice, WhisperClient, Config.EffectiveUiLanguage);
+            SpeakReply(decision.TalkbackText, decision.TalkbackLanguage ?? Config.EffectiveUiLanguage);
         }
+
+        if (decision.FollowUpUtterances is { Count: > 0 } followUps)
+        {
+            _ = RunFollowUpsAsync(followUps, decision.FollowUpDelayMs);
+        }
+    }
+
+    private void SpeakReply(string text, string lang)
+    {
+        var voice = Config.GetActiveVoice();
+        string spoken = string.IsNullOrWhiteSpace(voice.PrefixPhrase) ? text : $"{voice.PrefixPhrase.Trim()} {text}";
+        _ = AudioService.SpeakTalkbackAsync(spoken, voice, WhisperClient, lang);
+    }
+
+    /// <summary>Runs the remaining steps of a chained command one after another on the UI thread.</summary>
+    private async Task RunFollowUpsAsync(List<string> steps, int firstDelayMs)
+    {
+        int delay = firstDelayMs;
+        foreach (var step in steps)
+        {
+            await Task.Delay(delay);
+            if (CurrentState != ListeningState.Listening) return;
+            await Dispatcher.InvokeAsync(() => ExecuteRecognizedSpeech(step));
+            delay = System.Text.RegularExpressions.Regex.IsMatch(NativeOsController.NormalizeText(step),
+                @"^(?:open|launch|start|go to|odpri|zaženi|zazeni|pojdi na)\b") ? 1600 : 450;
+        }
+    }
+
+    /// <summary>Timer / alarm / reminder fired, or a weather answer arrived (worker thread).</summary>
+    private void OnAssistantAnnounce(string text, string lang, bool urgent)
+    {
+        Dispatcher.BeginInvoke(async () =>
+        {
+            AnimateBannerMessage(urgent ? $"⏰  {text}" : text);
+            OnActivityLogged?.Invoke(urgent ? "⏰" : "☁", text, 0);
+            if (urgent)
+            {
+                _trayIcon?.ShowBalloonTip(8000, "VoxPilot", text, ToolTipIcon.Info);
+                for (int i = 0; i < 3; i++)
+                {
+                    AudioService.PlayStateChime(wakingUp: true);
+                    await Task.Delay(700);
+                }
+            }
+            SpeakReply(text, lang);
+        });
     }
 
     private void ApplyOverlayRequest(OverlayRequest req)
@@ -600,7 +692,7 @@ public partial class TopVoiceBarWindow : Window
     {
         OsController.RemoveAppBar(_hwnd);
         Hide();
-        _trayIcon?.ShowBalloonTip(2000, "VoxPilot Active in Tray", "Press Ctrl+Shift+Space or double-click the VoxPilot icon to show the bar.", ToolTipIcon.Info);
+        _trayIcon?.ShowBalloonTip(2000, L("VoxPilot Active in Tray"), L("Press Ctrl+Shift+Space or double-click the VoxPilot icon to show the bar."), ToolTipIcon.Info);
     }
 
     public void OpenControlStudio(int tabIndex = 0)
@@ -663,14 +755,19 @@ public partial class TopVoiceBarWindow : Window
         };
 
         var menu = new ContextMenuStrip();
-        menu.Items.Add("Show Top Voice Bar", null, (_, _) => Dispatcher.Invoke(() => { Show(); ApplyBarPositionAndDock(); PlayEntranceAnimation(); }));
-        menu.Items.Add("Open Glass Studio", null, (_, _) => Dispatcher.Invoke(() => OpenControlStudio(0)));
+        void AddItem(string english, Action onClick)
+        {
+            var item = menu.Items.Add(L(english), null, (_, _) => Dispatcher.Invoke(onClick));
+            item.Tag = english;
+        }
+        AddItem("Show Top Voice Bar", () => { Show(); ApplyBarPositionAndDock(); PlayEntranceAnimation(); });
+        AddItem("Open Glass Studio", () => OpenControlStudio(0));
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("Listening Mode", null, (_, _) => Dispatcher.Invoke(() => SetListeningState(ListeningState.Listening)));
-        menu.Items.Add("Standby Mode", null, (_, _) => Dispatcher.Invoke(() => SetListeningState(ListeningState.Standby)));
-        menu.Items.Add("Microphone Off", null, (_, _) => Dispatcher.Invoke(() => SetListeningState(ListeningState.Off)));
+        AddItem("Listening Mode", () => SetListeningState(ListeningState.Listening));
+        AddItem("Standby Mode", () => SetListeningState(ListeningState.Standby));
+        AddItem("Microphone Off", () => SetListeningState(ListeningState.Off));
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("Exit VoxPilot", null, (_, _) => Dispatcher.Invoke(ExitApplication));
+        AddItem("Exit VoxPilot", ExitApplication);
 
         _trayIcon.ContextMenuStrip = menu;
         _trayIcon.DoubleClick += (_, _) => Dispatcher.Invoke(() => { Show(); ApplyBarPositionAndDock(); PlayEntranceAnimation(); });
@@ -693,6 +790,8 @@ public partial class TopVoiceBarWindow : Window
         }
 
         SystemEvents.UserPreferenceChanged -= OnSystemPreferenceChanged;
+        Brain.Skills.Announce -= OnAssistantAnnounce;
+        Brain.Skills.Dispose();
 
         if (_hwnd != IntPtr.Zero)
         {
