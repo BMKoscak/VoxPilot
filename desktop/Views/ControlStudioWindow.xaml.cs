@@ -66,10 +66,29 @@ public partial class ControlStudioWindow : Window
     public void ApplyLocalizedUi(LocalizedStrings loc)
     {
         if (!IsLoaded) return;
+        // Translate every static label of the Studio (not just the 4 nav buttons), then the nav buttons
+        // from the richer per-language packs.
+        UiText.ApplyToTree(this, Lang);
         NavApps.Content = loc.NavApps;
         NavVoices.Content = loc.NavVoices;
         NavContext.Content = loc.NavContext;
         NavModels.Content = loc.NavModels;
+        UpdateVoiceSliderLabels();
+        if (LblVad != null)
+        {
+            LblVad.Text = $"{T("Microphone Speech Sensitivity Gate")}: {_bar.Config.VadThreshold:0.000}";
+            LblHold.Text = $"{T("End-of-Speech Pause Cutoff")}: {_bar.Config.SilenceHoldMs} ms";
+        }
+    }
+
+    private string Lang => _bar.Config.EffectiveUiLanguage;
+    private string T(string english) => UiText.T(english, Lang);
+
+    /// <summary>Re-translates item templates (app rows, macro rows) after lists are regenerated.</summary>
+    private void RetranslateSoon()
+    {
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded,
+            new Action(() => UiText.ApplyToTree(this, Lang)));
     }
 
     private void ApplyStudioGlassTheme(ThemePalette p)
@@ -82,12 +101,12 @@ public partial class ControlStudioWindow : Window
         Foreground = new SolidColorBrush(p.PrimaryText);
         TxtWindowBrand.Foreground = new SolidColorBrush(p.PrimaryText);
 
-        BtnThemeCycle.Content = _bar.Config.ThemeMode switch
+        BtnThemeCycle.Content = T(_bar.Config.ThemeMode switch
         {
             "GlassDark" => "◐ Theme: Obsidian Glass",
             "FrostedLight" => "◐ Theme: Frosted Light",
             _ => "◐ Theme: Match Windows"
-        };
+        });
     }
 
     private void BtnThemeCycle_Click(object sender, RoutedEventArgs e)
@@ -154,6 +173,7 @@ public partial class ControlStudioWindow : Window
 
         if (index == 0) RefreshAppsList();
         if (index == 3) RefreshTelemetryLabel();
+        RetranslateSoon();
     }
 
     private void NavApps_Click(object sender, RoutedEventArgs e) => SelectTab(0);
@@ -193,14 +213,15 @@ public partial class ControlStudioWindow : Window
         }
 
         LstApps.ItemsSource = filtered.ToList();
-        LblAppCount.Text = $"{all.Count} apps recognized";
+        LblAppCount.Text = $"{all.Count} {T("apps recognized")}";
+        if (IsLoaded) RetranslateSoon();
     }
 
     private void TxtAppSearch_TextChanged(object sender, TextChangedEventArgs e) => RefreshAppsList();
 
     private async void BtnRescanApps_Click(object sender, RoutedEventArgs e)
     {
-        LblAppCount.Text = "Scanning...";
+        LblAppCount.Text = T("Scanning...");
         await _bar.OsController.ScanInstalledAppsAsync(_bar.Config);
         RefreshAppsList();
     }
@@ -216,7 +237,7 @@ public partial class ControlStudioWindow : Window
                 _bar.Config.AppNicknames[app.Key] = cleaned;
 
             _bar.SaveAndSyncConfig();
-            LblAppCount.Text = $"Saved alias for {app.Name} ✓";
+            LblAppCount.Text = $"{T("Saved alias for")} {app.Name} ✓";
         }
     }
 
@@ -295,10 +316,10 @@ public partial class ControlStudioWindow : Window
     private void UpdateVoiceSliderLabels()
     {
         if (LblSpeed == null) return;
-        LblSpeed.Text = $"Natural Speaking Pace: {SldSpeed.Value:0.00}x";
-        LblVol.Text = $"Voice Volume: {Math.Round(SldVol.Value)}%";
-        LblBass.Text = $"Studio Warmth (Low EQ): {(SldBass.Value > 0 ? "+" : "")}{SldBass.Value:0.0} dB";
-        LblPitch.Text = $"Fine Pitch Tune: {(SldPitch.Value > 0 ? "+" : "")}{SldPitch.Value:0.0} st";
+        LblSpeed.Text = $"{T("Natural Speaking Pace")}: {SldSpeed.Value:0.00}x";
+        LblVol.Text = $"{T("Voice Volume")}: {Math.Round(SldVol.Value)}%";
+        LblBass.Text = $"{T("Studio Warmth (Low EQ)")}: {(SldBass.Value > 0 ? "+" : "")}{SldBass.Value:0.0} dB";
+        LblPitch.Text = $"{T("Fine Pitch Tune")}: {(SldPitch.Value > 0 ? "+" : "")}{SldPitch.Value:0.0} st";
     }
 
     private VoicePersona BuildPersonaFromEditor()
@@ -342,7 +363,7 @@ public partial class ControlStudioWindow : Window
     private async void BtnPreviewVoice_Click(object sender, RoutedEventArgs e)
     {
         BtnPreviewVoice.IsEnabled = false;
-        BtnPreviewVoice.Content = "Speaking...";
+        BtnPreviewVoice.Content = T("Speaking...");
         try
         {
             var p = BuildPersonaFromEditor();
@@ -359,14 +380,14 @@ public partial class ControlStudioWindow : Window
         finally
         {
             BtnPreviewVoice.IsEnabled = true;
-            BtnPreviewVoice.Content = "▶ Audition Human Voice";
+            BtnPreviewVoice.Content = T("▶ Audition Human Voice");
         }
     }
 
     private async void BtnRecClip_Click(object sender, RoutedEventArgs e)
     {
         BtnRecClip.IsEnabled = false;
-        BtnRecClip.Content = "Recording 3s...";
+        BtnRecClip.Content = T("Recording 3s...");
         try
         {
             string outFile = Path.Combine(AppContext.BaseDirectory, "voice_clips", $"clip_{DateTime.Now:HHmmss}.wav");
@@ -381,7 +402,7 @@ public partial class ControlStudioWindow : Window
         finally
         {
             BtnRecClip.IsEnabled = true;
-            BtnRecClip.Content = "● Record 3s Mic Clip";
+            BtnRecClip.Content = T("● Record 3s Mic Clip");
         }
     }
 
@@ -437,6 +458,7 @@ public partial class ControlStudioWindow : Window
         TxtSleepPhrases.Text = string.Join(", ", _bar.Config.StandbyPhrases);
         LstMacros.ItemsSource = null;
         LstMacros.ItemsSource = _bar.Config.CustomMacros;
+        if (IsLoaded) RetranslateSoon();
     }
 
     private void ChkAutoCap_Changed(object sender, RoutedEventArgs e)
@@ -542,6 +564,7 @@ public partial class ControlStudioWindow : Window
             if (Languages[i].code == _bar.Config.Language) selLangIdx = i;
         }
         CmbLanguage.SelectedIndex = selLangIdx;
+        TxtAutoLanguages.Text = string.Join(", ", _bar.Config.AutoLanguages ?? new List<string>());
 
         ChkTranslateEng.IsChecked = _bar.Config.TranslateToEnglish;
         ChkEcoMode.IsChecked = _bar.Config.EcoMode;
@@ -549,10 +572,25 @@ public partial class ControlStudioWindow : Window
 
         SldVad.Value = _bar.Config.VadThreshold;
         SldHold.Value = _bar.Config.SilenceHoldMs;
-        LblVad.Text = $"Microphone Speech Sensitivity Gate: {_bar.Config.VadThreshold:0.000}";
-        LblHold.Text = $"End-of-Speech Pause Cutoff: {_bar.Config.SilenceHoldMs} ms";
+        LblVad.Text = $"{T("Microphone Speech Sensitivity Gate")}: {_bar.Config.VadThreshold:0.000}";
+        LblHold.Text = $"{T("End-of-Speech Pause Cutoff")}: {_bar.Config.SilenceHoldMs} ms";
 
         RefreshTelemetryLabel();
+    }
+
+    private void TxtAutoLanguages_LostFocus(object sender, RoutedEventArgs e)
+    {
+        if (_suppressUiEvents || !IsLoaded) return;
+        var codes = TxtAutoLanguages.Text
+            .Split(new[] { ',', ';', ' ' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(c => c.ToLowerInvariant())
+            .Where(c => c.Length is >= 2 and <= 3)
+            .Distinct()
+            .ToList();
+        if (codes.Count == 0) codes = AppConfig.DefaultAutoLanguages();
+        _bar.Config.AutoLanguages = codes;
+        TxtAutoLanguages.Text = string.Join(", ", codes);
+        _bar.SaveAndSyncConfig();
     }
 
     private void CmbInputMic_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -563,7 +601,7 @@ public partial class ControlStudioWindow : Window
             _bar.Config.InputDeviceId = devId;
             _bar.AudioService.SwitchMicrophoneDevice(devId);
             _bar.SaveAndSyncConfig();
-            LblModelStatus.Text = $"✓ Switched input device to {cbi.Content}";
+            LblModelStatus.Text = $"✓ {T("Switched input device to")} {cbi.Content}";
         }
     }
 
@@ -572,6 +610,14 @@ public partial class ControlStudioWindow : Window
         if (_suppressUiEvents || !IsLoaded) return;
         string lang = (CmbLanguage.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "auto";
         _bar.Config.Language = lang;
+        if (lang != "auto")
+        {
+            // Remember the language for auto-detect too, so switching back to Auto still prefers it.
+            _bar.Config.LastDetectedLanguage = lang;
+            _bar.Config.AutoLanguages ??= new List<string>();
+            if (!_bar.Config.AutoLanguages.Contains(lang)) _bar.Config.AutoLanguages.Insert(0, lang);
+            TxtAutoLanguages.Text = string.Join(", ", _bar.Config.AutoLanguages);
+        }
         _bar.SaveAndSyncConfig();
 
         var loc = UiLocalizationService.Get(_bar.Config.EffectiveUiLanguage);
@@ -592,7 +638,7 @@ public partial class ControlStudioWindow : Window
         _bar.Config.TranslateToEnglish = ChkTranslateEng.IsChecked == true;
         _bar.SaveAndSyncConfig();
 
-        LblModelStatus.Text = $"Loading {modelId} on local CPU...";
+        LblModelStatus.Text = $"{T("Loading")} {modelId} {T("on local CPU...")}";
         try
         {
             await _bar.WhisperClient.LoadModelAsync(modelId, _bar.Config.EcoMode, _bar.Config.GetActiveVoice().KokoroVoiceId);
@@ -619,8 +665,8 @@ public partial class ControlStudioWindow : Window
         if (_suppressUiEvents || !IsLoaded) return;
         _bar.Config.VadThreshold = SldVad.Value;
         _bar.Config.SilenceHoldMs = (int)Math.Round(SldHold.Value);
-        LblVad.Text = $"Microphone Speech Sensitivity Gate: {_bar.Config.VadThreshold:0.000}";
-        LblHold.Text = $"End-of-Speech Pause Cutoff: {_bar.Config.SilenceHoldMs} ms";
+        LblVad.Text = $"{T("Microphone Speech Sensitivity Gate")}: {_bar.Config.VadThreshold:0.000}";
+        LblHold.Text = $"{T("End-of-Speech Pause Cutoff")}: {_bar.Config.SilenceHoldMs} ms";
         _bar.SaveAndSyncConfig();
     }
 

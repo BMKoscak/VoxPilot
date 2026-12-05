@@ -1,6 +1,6 @@
 {
   "name": "voxpilot-windows",
-  "version": "2.0.0",
+  "version": "3.1.0",
   "description": "Native .NET 9 WPF Windows Voice Access Top-Bar Desktop App with Local Whisper AI & Custom Talkback",
   "type": "module",
   "main": "src/whisper-worker.js",
@@ -13,5 +13,8 @@
     "@huggingface/transformers": "^3.4.0",
     "kokoro-js": "^1.2.1",
     "msedge-tts": "^2.1.1"
+  },
+  "devDependencies": {
+    "mpg123-decoder": "^1.0.3"
   }
 }

@@ -209,7 +209,9 @@ rl.on('line', async (line) => {
         modelId: msg.modelId || 'whisper-tiny',
         language: msg.language || 'auto',
         translateToEnglish: Boolean(msg.translateToEnglish),
-        ecoMode: msg.ecoMode !== false
+        ecoMode: msg.ecoMode !== false,
+        autoLanguages: Array.isArray(msg.autoLanguages) ? msg.autoLanguages : [],
+        fallbackLanguage: msg.fallbackLanguage || 'en'
       });
 
       emit({ id, ok: true, ...res });

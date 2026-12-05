@@ -147,7 +147,14 @@ public class LocalWhisperClient : IDisposable
         }, TimeSpan.FromMinutes(3));
     }
 
-    public async Task<WhisperTranscribeResult> TranscribePcm16kAsync(byte[] pcm16Bytes, string modelId, string language, bool translateToEnglish, bool ecoMode)
+    public async Task<WhisperTranscribeResult> TranscribePcm16kAsync(
+        byte[] pcm16Bytes,
+        string modelId,
+        string language,
+        bool translateToEnglish,
+        bool ecoMode,
+        System.Collections.Generic.IReadOnlyList<string>? autoLanguages = null,
+        string fallbackLanguage = "en")
     {
         if (modelId == "windows-sapi")
         {
@@ -162,8 +169,16 @@ public class LocalWhisperClient : IDisposable
             modelId,
             language,
             translateToEnglish,
-            ecoMode
-        }, TimeSpan.FromSeconds(45));
+            ecoMode,
+            autoLanguages = autoLanguages ?? Array.Empty<string>(),
+            fallbackLanguage
+        }, TimeSpan.FromSeconds(60));
+
+        if (res.TryGetProperty("ok", out var okProp) && okProp.ValueKind == JsonValueKind.False)
+        {
+            string err = res.TryGetProperty("error", out var ep) ? (ep.GetString() ?? "") : "unknown error";
+            throw new InvalidOperationException($"Speech model error: {err}");
+        }
 
         return new WhisperTranscribeResult
         {
