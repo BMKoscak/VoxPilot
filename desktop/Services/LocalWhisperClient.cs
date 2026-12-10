@@ -57,9 +57,12 @@ public class LocalWhisperClient : IDisposable
         if (_workerProc != null && !_workerProc.HasExited) return;
 
         string workerScript = Path.Combine(_projectRoot, "src", "whisper-worker.js");
+        string nodeExe = ResolveNodeExecutable(_projectRoot)
+            ?? throw new InvalidOperationException(
+                "Node.js runtime not found. Please reinstall VoxPilot with the latest VoxPilot-Setup.exe.");
         var psi = new ProcessStartInfo
         {
-            FileName = "node",
+            FileName = nodeExe,
             Arguments = $"\"{workerScript}\"",
             WorkingDirectory = _projectRoot,
             UseShellExecute = false,
@@ -89,6 +92,38 @@ public class LocalWhisperClient : IDisposable
             }
             catch { }
         });
+    }
+
+    /// <summary>
+    /// Finds node.exe: the runtime bundled by the installer first, then PATH, then the usual
+    /// Node.js install folders (PATH is often stale for apps started right after installing Node).
+    /// </summary>
+    internal static string? ResolveNodeExecutable(string projectRoot)
+    {
+        string bundled = Path.Combine(projectRoot, "runtime", "node", "node.exe");
+        if (File.Exists(bundled)) return bundled;
+
+        foreach (string dir in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries))
+        {
+            try
+            {
+                string candidate = Path.Combine(dir.Trim().Trim('"'), "node.exe");
+                if (File.Exists(candidate)) return candidate;
+            }
+            catch { }
+        }
+
+        string[] wellKnown =
+        {
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "nodejs", "node.exe"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "nodejs", "node.exe"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "nvm", "nodejs", "node.exe"),
+        };
+        foreach (string candidate in wellKnown)
+        {
+            if (File.Exists(candidate)) return candidate;
+        }
+        return null;
     }
 
     /// <summary>Last line the worker wrote to stderr (diagnostics only).</summary>
