@@ -1011,7 +1011,7 @@ public sealed class AssistantSkills : IDisposable
     private static HttpClient CreateHttp()
     {
         var h = new HttpClient { Timeout = TimeSpan.FromSeconds(8) };
-        h.DefaultRequestHeaders.UserAgent.ParseAdd("VoxPilot/3.1");
+        h.DefaultRequestHeaders.UserAgent.ParseAdd("VoxPilot/3.2");
         return h;
     }
 

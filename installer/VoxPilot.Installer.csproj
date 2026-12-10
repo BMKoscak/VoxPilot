@@ -12,7 +12,7 @@
     <PublishSingleFile>true</PublishSingleFile>
     <SelfContained>false</SelfContained>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
-    <Version>3.1.0</Version>
+    <Version>3.2.0</Version>
     <Product>VoxPilot Voice OS Setup</Product>
   </PropertyGroup>
 

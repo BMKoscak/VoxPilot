@@ -42,7 +42,7 @@ public partial class InstallerWindow : Window
     private async void BtnInstall_Click(object sender, RoutedEventArgs e)
     {
         BtnInstall.IsEnabled = false;
-        BtnInstall.Content = "Installing VoxPilot 3.1...";
+        BtnInstall.Content = "Installing VoxPilot 3.2...";
         ProgressPanel.Visibility = Visibility.Visible;
 
         bool desktop = ChkDesktop.IsChecked == true;
@@ -72,7 +72,7 @@ public partial class InstallerWindow : Window
                     });
                 });
 
-            BtnInstall.Content = "✓ VoxPilot 3.1 Ready — Launching...";
+            BtnInstall.Content = "✓ VoxPilot 3.2 Ready — Launching...";
             await Task.Delay(800);
             Close();
         }
