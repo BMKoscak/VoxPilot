@@ -119,7 +119,7 @@ public class AppConfig
     public string ActiveVoiceId { get; set; } = "heart";
     public double VadThreshold { get; set; } = 0.015;
     public int SilenceHoldMs { get; set; } = 520;
-    public int ConfigVersion { get; set; } = 3;
+    public int ConfigVersion { get; set; } = 4;
     public bool AutoCapitalizeDictation { get; set; } = true;
 
     /// <summary>City used for "what's the weather" when no city is named. Set by voice: "my city is Maribor".</summary>
@@ -244,6 +244,21 @@ public class AppConfig
                         if (cfg.SilenceHoldMs == 680) cfg.SilenceHoldMs = 520;
                         if (cfg.AutoLanguages == null || cfg.AutoLanguages.Count == 0) cfg.AutoLanguages = DefaultAutoLanguages();
                         cfg.ConfigVersion = 3;
+                        cfg.Save(filePath);
+                    }
+
+                    // v4: Whisper Tiny barely understands Slovenian (most "it didn't get my command" reports).
+                    // Move Slovenian speakers to Base once; they can still pick Tiny again in Control Studio.
+                    if (cfg.ConfigVersion < 4)
+                    {
+                        bool speaksSlovenian = cfg.Language == "sl" ||
+                                               (cfg.AutoLanguages ?? new List<string>()).Contains("sl") ||
+                                               cfg.LastDetectedLanguage == "sl";
+                        if (speaksSlovenian && cfg.ModelId == "whisper-tiny") cfg.ModelId = "whisper-base";
+                        if (cfg.SilenceHoldMs == 680) cfg.SilenceHoldMs = 520;
+                        if (cfg.WakePhrases != null && !cfg.WakePhrases.Any(p => string.Equals(p, "zbudi se", StringComparison.OrdinalIgnoreCase)))
+                            cfg.WakePhrases.Add("zbudi se");
+                        cfg.ConfigVersion = 4;
                         cfg.Save(filePath);
                     }
                     return cfg;

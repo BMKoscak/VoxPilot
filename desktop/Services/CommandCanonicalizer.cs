@@ -177,12 +177,36 @@ public static class CommandCanonicalizer
         string? mouse = TryMouseCommand(s);
         if (mouse != null) return mouse;
 
-        string? ruled = ApplyRules(s);
-        if (ruled != null) return ruled;
+        string? ruled = ApplyRules(s, out bool ruledPayload);
+        if (ruled != null && !(ruledPayload && allowFuzzy)) return ruled;
 
         if (allowFuzzy)
         {
+            // Strict = a text field is focused: repairs may only produce fixed commands, never
+            // "open …" / "search …" / "click …", so mumbled dictation can't launch things.
+            bool strict = fuzzyThreshold >= 0.86;
+
+            // A catch-all rule ("klikni <anything>" → "click …") matched garbled words. If a repaired reading is
+            // a real fixed command ("kliknij na pervo povezava" → "click link 1"), prefer that.
+            if (ruled != null)
+            {
+                string repairedFirst = RepairWords(s, s.Split(' ').Length, strict ? 0.86 : 0.74);
+                if (repairedFirst != s && ApplyRules(repairedFirst, out bool p2) is string better && !p2) return better;
+                return ruled;
+            }
+
+            // Whisper glues words together when people talk fast: "Zaprzavihak", "Odprikrom", "Podispat".
+            string unglued = SplitGluedVerb(s);
+            if (unglued != s)
+            {
+                string again = Canonicalize(unglued, allowFuzzy, fuzzyThreshold);
+                if (again != unglued && !(strict && IsPayloadCommand(again))) return again;
+                if (!strict) s = unglued;
+            }
+
             int words = s.Split(' ').Length;
+
+            // 1. Whole phrase sounds like a known command ("zapri za vijek", "skrol daun", "fotografira je").
             if (words <= 5)
             {
                 string? best = null;
@@ -190,19 +214,128 @@ public static class CommandCanonicalizer
                 foreach (var phrase in KnownPhrases)
                 {
                     if (Math.Abs(phrase.Length - s.Length) > Math.Max(4, phrase.Length / 3)) continue;
-                    double sc = NativeOsController.Similarity(s, phrase);
+                    double sc = Math.Max(NativeOsController.Similarity(s, phrase), FuzzyPhrase.Similar(s, phrase) - 0.03);
                     if (sc > bestScore) { bestScore = sc; best = phrase; }
                 }
-                if (best != null && bestScore >= fuzzyThreshold && bestScore < 1.0)
+                if (best != null && bestScore >= fuzzyThreshold)
                 {
                     string? m2 = TryMouseCommand(best);
                     if (m2 != null) return m2;
-                    return ApplyRules(best) ?? NormalizeCanonicalAliases(best);
+                    return ApplyRules(best, out _) ?? NormalizeCanonicalAliases(best);
+                }
+            }
+
+            // 2. Word-by-word repair of misheard command words, then the normal rules again
+            //    ("odpr krom" → "odpri krom" → "open krom", "klinki na prvo povezav" → "click link 1").
+            if (words <= 8)
+            {
+                string repaired = RepairWords(s, words, strict ? 0.86 : 0.74);
+                if (repaired != s)
+                {
+                    string? m3 = TryMouseCommand(repaired);
+                    if (m3 != null) return m3;
+                    string? r2 = ApplyRules(repaired, out bool hasPayload);
+                    if (r2 != null && !(strict && hasPayload)) return r2;
+                    // English commands without a rule ("minimise" → "minimize") are matched later on the text itself.
+                    if (r2 == null && (!strict || KnownPhrases.Contains(repaired))) return repaired;
                 }
             }
         }
 
         return s;
+    }
+
+    private static readonly string[] CommandVerbs =
+    {
+        "odpri", "zapri", "klikni", "poišči", "premakni", "pomakni", "pokaži", "skrij", "pritisni", "preklopi", "osveži",
+        "fotografiraj", "slikaj", "naredi", "pojdi", "izberi", "kopiraj", "prilepi", "shrani", "razveljavi", "pomanjšaj",
+        "povečaj", "zaženi", "približaj", "oddalji", "utišaj", "glasneje", "tišje", "minimiziraj", "maksimiraj", "zakleni",
+        "open", "close", "click", "search", "scroll", "press", "show", "hide", "switch", "refresh", "minimize", "maximize",
+        "select", "copy", "paste", "save", "undo", "redo", "launch", "start", "take", "move", "zoom", "reload", "mute"
+    };
+
+    private static readonly string[] CommandNouns =
+    {
+        "zavihek", "zavihke", "aplikacijo", "program", "okno", "povezavo", "rezultat", "zadetek", "miško", "kazalec",
+        "stran", "številke", "mrežo", "namizje", "fotografijo", "sliko", "posnetek", "zaslona", "glasnost", "dol", "gor",
+        "levo", "desno", "nazaj", "naprej", "prvo", "drugo", "tretjo", "prvi", "drugi", "tretji",
+        "tab", "tabs", "window", "link", "result", "mouse", "cursor", "photo", "picture", "screenshot", "numbers", "grid",
+        "desktop", "page", "down", "back", "forward", "first", "second", "third"
+    };
+
+    private static readonly HashSet<string> CommandVocabulary =
+        new(CommandVerbs.Concat(CommandNouns), StringComparer.Ordinal);
+
+    private static bool IsPayloadCommand(string c) =>
+        Regex.IsMatch(c, @"^(?:open|search for|click|close app named|focus)\s") && !Regex.IsMatch(c, @"^click link \d+$");
+
+    private static readonly string[] GlueVerbs =
+    {
+        "odpri", "zapri", "klikni", "poišči", "premakni", "pomakni", "pokaži", "pojdi", "preklopi", "zaženi",
+        "naredi", "izberi", "open", "close", "click", "scroll", "search"
+    };
+
+    /// <summary>"zaprzavihak" → "zapri zavihak", "odprikrom" → "odpri krom". Only the first word.</summary>
+    private static string SplitGluedVerb(string s)
+    {
+        int sp = s.IndexOf(' ');
+        string first = sp < 0 ? s : s[..sp];
+        string tail = sp < 0 ? "" : s[sp..];
+        if (first.Length < 7 || CommandVocabulary.Contains(first)) return s;
+
+        string? bestSplit = null;
+        double bestScore = 0;
+        foreach (var v in GlueVerbs)
+        {
+            for (int len = v.Length - 1; len <= v.Length + 1; len++)
+            {
+                if (len < 3 || first.Length - len < 3) continue;
+                double pre = FuzzyPhrase.Similar(first[..len], v);
+                if (pre < 0.78) continue;
+                string rest = first[len..];
+                double score = pre;
+                if (CommandVocabulary.Contains(rest)) score += 0.6;
+                else if (FuzzyPhrase.BestWord(rest, CommandNouns, 0.74) != null) score += 0.4;
+                if (score > bestScore) { bestScore = score; bestSplit = v + " " + rest; }
+            }
+        }
+        return bestSplit == null ? s : bestSplit + tail;
+    }
+
+    /// <summary>Replaces misheard command words with the closest known one. The verb (first word) is always
+    /// checked; other words only in short utterances, so free text after "search for" is left alone.</summary>
+    private static string RepairWords(string s, int wordCount, double threshold)
+    {
+        var parts = s.Split(' ');
+        bool changed = false;
+        for (int i = 0; i < parts.Length; i++)
+        {
+            if (i > 0 && wordCount > 4) break;
+            string w = parts[i];
+            if (w.Length < 3 || CommandVocabulary.Contains(w)) continue;
+            var vocab = i == 0 ? CommandVerbs : CommandNouns;
+            string? fix = FuzzyPhrase.BestWord(w, vocab, threshold);
+            if (fix == null) continue;
+            parts[i] = fix;
+            changed = true;
+        }
+
+        // "za vijek" / "po vezavo": a command noun split in two.
+        string joined = string.Join(' ', parts);
+        for (int i = 1; i + 1 < parts.Length && wordCount <= 5; i++)
+        {
+            string fix = FuzzyPhrase.BestWord(parts[i] + parts[i + 1], CommandNouns, threshold) ?? "";
+            if (fix.Length > 0 && !CommandVocabulary.Contains(parts[i]) && !CommandVocabulary.Contains(parts[i + 1]))
+            {
+                var list = parts.ToList();
+                list[i] = fix;
+                list.RemoveAt(i + 1);
+                joined = string.Join(' ', list);
+                changed = true;
+                break;
+            }
+        }
+        return changed ? joined : s;
     }
 
     private static string NormalizeCanonicalAliases(string s) => s switch
@@ -213,12 +346,14 @@ public static class CommandCanonicalizer
         _ => s
     };
 
-    private static string? ApplyRules(string s)
+    private static string? ApplyRules(string s, out bool hasPayload)
     {
+        hasPayload = false;
         foreach (var (re, replacement) in Rules)
         {
             var m = re.Match(s);
             if (!m.Success) continue;
+            hasPayload = replacement.Contains("$1") && !Regex.IsMatch(replacement, @"^(?:close|click link|open result) \$1");
             string result = m.Result(replacement).Trim();
             // Convert any number word captured in $1 into digits ("close three tabs" → "close 3 tabs").
             result = Regex.Replace(result, @"\b(close|click link|open result)\s+(\S+)(\s+tabs)?$", mm =>
@@ -245,9 +380,22 @@ public static class CommandCanonicalizer
         (new Regex(@"\b(?:za vihek|za vihak|zavihak|zavihk|za vijek|zavijek)\b", RegexOptions.Compiled), "zavihek"),
         (new Regex(@"\b(?:za vihke|zavihk[ie])\b", RegexOptions.Compiled), "zavihke"),
         (new Regex(@"^(?:fotografira je|fotografira|fotografirej|fotografiri|photographier|fotografiar|photograph|fotografiraj ai)$", RegexOptions.Compiled), "fotografiraj"),
-        (new Regex(@"\b(?:povezava|povezave|pove zavo)\b", RegexOptions.Compiled), "povezavo"),
+        (new Regex(@"\b(?:povezava|povezave|pove zavo|povezav|povezau|povezvo|pove zava)\b", RegexOptions.Compiled), "povezavo"),
         (new Regex(@"\b(?:aplikacio|aplikacija|aplikacije)\b", RegexOptions.Compiled), "aplikacijo"),
+        // Ordinals as Whisper hears them in fast speech ("na pervo povezava").
+        (new Regex(@"\b(?:pervo|parvo|prv|pərvo|prvu)\b", RegexOptions.Compiled), "prvo"),
+        (new Regex(@"\b(?:pervi|parvi)\b", RegexOptions.Compiled), "prvi"),
+        (new Regex(@"\b(?:drugu|drogo)\b", RegexOptions.Compiled), "drugo"),
+        (new Regex(@"\b(?:tretio|tretju|trečjo|tretjo)\b", RegexOptions.Compiled), "tretjo"),
     };
+
+    /// <summary>Question words misheard at the start of a sentence ("Poliko je ura?"). Safe on any text.</summary>
+    public static string FixQuestionSlips(string norm)
+    {
+        if (string.IsNullOrEmpty(norm)) return norm;
+        return Regex.Replace(norm, @"^(?:poliko|koljko|koliku|holiko|toliko je ura)\b", m =>
+            m.Value == "toliko je ura" ? "koliko je ura" : "koliko");
+    }
 
     private static string FixSlips(string s)
     {

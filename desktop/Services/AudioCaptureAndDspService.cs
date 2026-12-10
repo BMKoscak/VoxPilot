@@ -109,6 +109,8 @@ public class AudioCaptureAndDspService : IDisposable
     private readonly List<short[]> _speechFrames = new();
     private bool _inSpeech;
     private long _lastVoiceTick;
+    private double _noiseFloor;
+    private int _loudFrames;
 
     // Optional 3-second custom voice clip recording
     private volatile bool _recordingCustomClip;
@@ -279,15 +281,32 @@ public class AudioCaptureAndDspService : IDisposable
             return;
         }
 
+        // Adaptive gate: follows the room's noise floor. In a quiet room soft / unclear speech still opens the
+        // gate (down to 0.6× the slider value); with a fan or traffic the gate rises above the noise so the
+        // phrase can actually end. The slider stays the reference point.
         double gate = Math.Max(0.004, VadThreshold);
+        if (_noiseFloor > 0)
+        {
+            double lo = Math.Max(0.004, VadThreshold * 0.6);
+            double hi = Math.Max(lo, Math.Max(VadThreshold, _noiseFloor * 2.2));
+            gate = Math.Clamp(_noiseFloor * 3.2, lo, hi);
+        }
 
         if (!_inSpeech)
         {
+            // Track background level only between phrases; rise slowly, fall fast.
+            if (_noiseFloor <= 0) _noiseFloor = rms;
+            else _noiseFloor += (rms - _noiseFloor) * (rms > _noiseFloor ? 0.02 : 0.15);
+
             _preRoll.Enqueue(frame);
             while (_preRoll.Count > 6) _preRoll.Dequeue(); // 300ms pre-roll
 
-            if (rms >= gate)
+            // Two loud frames in a row (~100 ms) to start: a single keyboard click or desk knock no longer
+            // sends a junk clip to Whisper (each one blocked the next real command).
+            _loudFrames = rms >= gate ? _loudFrames + 1 : 0;
+            if (_loudFrames >= 2)
             {
+                _loudFrames = 0;
                 _inSpeech = true;
                 _lastVoiceTick = now;
                 _speechFrames.Clear();

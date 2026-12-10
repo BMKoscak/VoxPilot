@@ -64,7 +64,9 @@ public class SmartVoiceBrain
     public BrainDecision ProcessUtterance(string rawTranscript, ListeningState currentState, AppConfig config, FocusContextInfo focus)
     {
         string trimmed = (rawTranscript ?? "").Trim();
-        string norm = NativeOsController.NormalizeText(trimmed);
+        string norm = CommandCanonicalizer.FixQuestionSlips(NativeOsController.NormalizeText(trimmed));
+        if (norm.StartsWith("koliko") && Regex.IsMatch(trimmed, @"^\W*(?:poliko|koljko|koliku|holiko|toliko je ura)\b", RegexOptions.IgnoreCase))
+            trimmed = Regex.Replace(trimmed, @"^(\W*)(?:poliko|koljko|koliku|holiko|toliko(?= je ura))", "$1Koliko", RegexOptions.IgnoreCase);
         var loc = UiLocalizationService.Get(config.EffectiveUiLanguage);
 
         if (string.IsNullOrWhiteSpace(norm))
@@ -75,14 +77,17 @@ public class SmartVoiceBrain
         // ==========================================================
         // 1. STANDBY MODE GATE
         // ==========================================================
+        var tokens = SpokenTokens(trimmed);
+
         if (currentState == ListeningState.Standby)
         {
-            foreach (var wake in config.WakePhrases)
+            // Wake phrase anywhere near the start, however Whisper spelled or spaced it:
+            // "Zbudi se.", "Zbudise", "Ej, zbudi se!", "Budi se", "zbudi se in odpri Chrome".
+            var wake = MatchWakePhrase(tokens, config, maxLeadWords: 3);
+            if (wake.end >= 0)
             {
-                string wNorm = NativeOsController.NormalizeText(wake);
-                if (string.IsNullOrEmpty(wNorm)) continue;
-
-                if (norm == wNorm)
+                string remainder = StripLeadingFillers(string.Join(" ", tokens.Skip(wake.end).Select(t => t.raw)));
+                if (string.IsNullOrWhiteSpace(NativeOsController.NormalizeText(remainder)))
                 {
                     return new BrainDecision
                     {
@@ -95,14 +100,9 @@ public class SmartVoiceBrain
                     };
                 }
 
-                if (norm.StartsWith(wNorm + " "))
-                {
-                    string remainder = trimmed.Substring(Math.Min(trimmed.Length, wake.Length)).Trim();
-                    remainder = Regex.Replace(remainder, @"^(?:and|please|pa|,)\s+", "", RegexOptions.IgnoreCase).Trim();
-                    var followUp = ProcessUtterance(remainder, ListeningState.Listening, config, focus);
-                    followUp.NewListeningState = ListeningState.Listening;
-                    return followUp;
-                }
+                var followUp = ProcessUtterance(remainder, ListeningState.Listening, config, focus);
+                followUp.NewListeningState = ListeningState.Listening;
+                return followUp;
             }
 
             return new BrainDecision
@@ -113,13 +113,31 @@ public class SmartVoiceBrain
             };
         }
 
+        // A wake phrase said while already listening must not be typed into the focused field or run as
+        // a command ("zbudi se" → alarm skill); just confirm.
+        {
+            var wakeAgain = MatchWakePhrase(tokens, config, maxLeadWords: 1);
+            if (wakeAgain.end >= 0 && string.IsNullOrWhiteSpace(NativeOsController.NormalizeText(
+                    StripLeadingFillers(string.Join(" ", tokens.Skip(wakeAgain.end).Select(t => t.raw))))))
+            {
+                return new BrainDecision
+                {
+                    Handled = true,
+                    ActionCategory = "Wake",
+                    StatusFeedback = loc.Listening
+                };
+            }
+        }
+
         // ==========================================================
-        // 2. GO TO STANDBY / SLEEP
+        // 2. GO TO STANDBY / SLEEP ("pojdi spat", "pojdi spat prosim", "standby" misheard as "stand by")
         // ==========================================================
         foreach (var sleep in config.StandbyPhrases)
         {
-            string sNorm = NativeOsController.NormalizeText(sleep);
-            if (!string.IsNullOrEmpty(sNorm) && norm == sNorm)
+            if (string.IsNullOrWhiteSpace(sleep)) continue;
+            int end = FuzzyPhrase.FindPhrase(tokens.Select(t => t.norm).ToList(), sleep, PhraseThreshold(sleep) + 0.04, maxLeadWords: 1);
+            if (end >= 0 && string.IsNullOrWhiteSpace(NativeOsController.NormalizeText(
+                    StripLeadingFillers(string.Join(" ", tokens.Skip(end).Select(t => t.raw))))))
             {
                 return new BrainDecision
                 {
@@ -407,6 +425,56 @@ public class SmartVoiceBrain
             ActionCategory = "Unmatched",
             StatusFeedback = $"{UiText.T("Didn't catch a command", lang)}: \"{Truncate(trimmed, 38)}\""
         };
+    }
+
+    /// <summary>Words of the utterance, each with its original spelling and normalized form.</summary>
+    private static List<(string raw, string norm)> SpokenTokens(string text)
+    {
+        var list = new List<(string, string)>();
+        foreach (var raw in Regex.Split(text ?? "", @"\s+"))
+        {
+            string n = NativeOsController.NormalizeText(raw);
+            if (n.Length > 0) list.Add((raw, n));
+        }
+        return list;
+    }
+
+    /// <summary>Short phrases need a closer match than long ones.</summary>
+    private static double PhraseThreshold(string phrase)
+    {
+        int len = FuzzyPhrase.Key(phrase).Length;
+        return len <= 4 ? 0.9 : len <= 6 ? 0.8 : 0.74;
+    }
+
+    /// <summary>Built-in wake variants on top of the user's list, so the default Slovenian/English ones always work.</summary>
+    private static readonly string[] BuiltInWakePhrases = { "zbudi se", "wake up", "hey pilot" };
+
+    private static (int end, string? phrase) MatchWakePhrase(List<(string raw, string norm)> tokens, AppConfig config, int maxLeadWords)
+    {
+        if (tokens.Count == 0) return (-1, null);
+        var words = tokens.Select(t => t.norm).ToList();
+        int bestEnd = -1;
+        string? bestPhrase = null;
+        foreach (var phrase in (config.WakePhrases ?? new List<string>()).Concat(BuiltInWakePhrases).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (string.IsNullOrWhiteSpace(phrase)) continue;
+            int end = FuzzyPhrase.FindPhrase(words, NativeOsController.NormalizeText(phrase), PhraseThreshold(phrase), maxLeadWords);
+            if (end >= 0 && (bestEnd < 0 || end < bestEnd)) { bestEnd = end; bestPhrase = phrase; }
+        }
+        return (bestEnd, bestPhrase);
+    }
+
+    private static string StripLeadingFillers(string s)
+    {
+        s = (s ?? "").Trim().TrimStart(',', '.', '!', '?', ';', ':', '-', '–').Trim();
+        string prev;
+        do
+        {
+            prev = s;
+            s = Regex.Replace(s, @"^(?:and|then|please|pa|in|prosim|potem|nato|ter|ok|okay|okej|no|ej|hej|hey|pilot)\b[\s,.!?]*", "",
+                RegexOptions.IgnoreCase).Trim();
+        } while (s != prev && s.Length > 0);
+        return s;
     }
 
     private const string ChainVerbs =
@@ -771,7 +839,7 @@ public class SmartVoiceBrain
                 return AgentCmd(r, "", "VoxPilot is opening a new browser tab...");
             }
 
-            var matchedApp = _os.FindBestMatchingApp(targetQuery);
+            var matchedApp = _os.FindBestMatchingApp(targetQuery, allowSoundAlike: true);
             if (matchedApp != null)
             {
                 string r = _os.LaunchDiscoveredApp(matchedApp);

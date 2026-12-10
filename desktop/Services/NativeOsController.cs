@@ -623,7 +623,63 @@ public class NativeOsController
         }
     }
 
-    public DiscoveredApp? FindBestMatchingApp(string spokenQuery)
+    /// <param name="allowSoundAlike">Also accept names that only sound alike ("krom" → Chrome, "spotifaj" → Spotify).
+    /// Only for explicit "open X" / "close X", never for bare phrases.</param>
+    public DiscoveredApp? FindBestMatchingApp(string spokenQuery, bool allowSoundAlike = false)
+    {
+        var exact = FindBestMatchingAppCore(spokenQuery);
+        if (exact != null || !allowSoundAlike) return exact;
+        return FindSoundAlikeApp(spokenQuery);
+    }
+
+    private static readonly Dictionary<string, string> SpokenAppAliases = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["google"] = "chrome", ["gugl"] = "chrome", ["google chrome"] = "chrome", ["krom"] = "chrome", ["kroma"] = "chrome", ["chroma"] = "chrome",
+        ["worda"] = "word", ["vord"] = "word", ["excela"] = "excel", ["eksel"] = "excel", ["ekscel"] = "excel",
+        ["powerpointa"] = "powerpoint", ["paverpoint"] = "powerpoint", ["spotifyja"] = "spotify", ["spotifaj"] = "spotify",
+        ["discorda"] = "discord", ["diskord"] = "discord", ["teamse"] = "teams", ["tims"] = "teams", ["edga"] = "edge", ["edž"] = "edge",
+        ["fajerfoks"] = "firefox", ["firefoxa"] = "firefox", ["kalkulatorja"] = "calculator", ["beležnice"] = "notepad",
+        ["raziskovalca"] = "file explorer", ["nastavitev"] = "windows settings", ["outlooka"] = "outlook", ["autluk"] = "outlook"
+    };
+
+    private DiscoveredApp? FindSoundAlikeApp(string spokenQuery)
+    {
+        string q = NormalizeText(spokenQuery);
+        if (q.Length < 3 || q.Split(' ').Length > 3) return null;
+        if (SpokenAppAliases.TryGetValue(q, out var alias))
+        {
+            var viaAlias = FindBestMatchingAppCore(alias);
+            if (viaAlias != null) return viaAlias;
+        }
+
+        string qKey = FuzzyPhrase.Key(q);
+        // Slovenian case endings on app names ("Chroma", "Spotifyja", "Worda").
+        string qKeyBase = System.Text.RegularExpressions.Regex.Replace(qKey, @"(?:ja|a|e|u|om)$", "");
+        DiscoveredApp? best = null;
+        double bestScore = 0;
+        foreach (var app in InstalledApps)
+        {
+            var names = new List<string> { NormalizeText(app.Name) };
+            names.AddRange(NormalizeText(app.Name).Split(' ').Where(w => w.Length >= 3));
+            if (!string.IsNullOrWhiteSpace(app.CustomNicknames))
+                names.AddRange(app.CustomNicknames.Split(',', ';', '|').Select(NormalizeText).Where(s => s.Length >= 3));
+
+            foreach (var n in names)
+            {
+                string nk = FuzzyPhrase.Key(n);
+                if (nk.Length < 3) continue;
+                foreach (var k in new[] { qKey, qKeyBase })
+                {
+                    if (k.Length < 3 || Math.Abs(k.Length - nk.Length) > Math.Max(2, nk.Length / 3)) continue;
+                    double sc = k == nk ? 1.0 : 1.0 - (double)FuzzyPhrase.Levenshtein(k, nk) / Math.Max(k.Length, nk.Length);
+                    if (sc > bestScore) { bestScore = sc; best = app; }
+                }
+            }
+        }
+        return bestScore >= 0.74 ? best : null;
+    }
+
+    private DiscoveredApp? FindBestMatchingAppCore(string spokenQuery)
     {
         string q = NormalizeText(spokenQuery);
         if (string.IsNullOrWhiteSpace(q)) return null;
@@ -1170,7 +1226,7 @@ public class NativeOsController
         IntPtr hWnd = FindWindowByTitleOrProcess(query);
         if (hWnd == IntPtr.Zero)
         {
-            var app = FindBestMatchingApp(query);
+            var app = FindBestMatchingApp(query, allowSoundAlike: true);
             if (app != null) hWnd = FindWindowByTitleOrProcess(app.Name);
         }
         if (hWnd == IntPtr.Zero) return $"No open window matches \"{query}\"";

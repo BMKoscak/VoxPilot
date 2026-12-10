@@ -469,6 +469,7 @@ public partial class TopVoiceBarWindow : Window
             return;
         }
 
+        var sinceSpeechEnd = System.Diagnostics.Stopwatch.StartNew();
         await _transcribeGate.WaitAsync();
         _isTranscribing = true;
         _ = Dispatcher.BeginInvoke(SyncTopBarLabels);
@@ -488,6 +489,12 @@ public partial class TopVoiceBarWindow : Window
 
             if (stt.Skipped || string.IsNullOrWhiteSpace(stt.Text)) return;
 
+            // UI Automation focus inspection can take 50–300 ms (and can stall on busy apps); doing it on the
+            // UI thread froze the bar. Inspect on a worker thread, then hand the snapshot to the brain.
+            FocusContextInfo focusSnapshot;
+            try { focusSnapshot = await Task.Run(() => OsController.InspectFocusContext()); }
+            catch { focusSnapshot = new FocusContextInfo(); }
+
             await Dispatcher.InvokeAsync(() =>
             {
                 // Morph UI & voice language in Auto-Detect mode — but only after the same language was heard
@@ -503,7 +510,7 @@ public partial class TopVoiceBarWindow : Window
                     }
                     _pendingDetectedLanguage = det;
                 }
-                ExecuteRecognizedSpeech(stt.Text, stt.LatencyMs);
+                ExecuteRecognizedSpeech(stt.Text, (int)sinceSpeechEnd.ElapsedMilliseconds, focusSnapshot);
             });
         }
         catch (Exception ex)
@@ -519,9 +526,9 @@ public partial class TopVoiceBarWindow : Window
         }
     }
 
-    public void ExecuteRecognizedSpeech(string text, int latencyMs = 0)
+    public void ExecuteRecognizedSpeech(string text, int latencyMs = 0, FocusContextInfo? focus = null)
     {
-        var focusSnapshot = OsController.InspectFocusContext();
+        var focusSnapshot = focus ?? OsController.InspectFocusContext();
         var decision = Brain.ProcessUtterance(text, CurrentState, Config, focusSnapshot);
 
         if (decision.NewListeningState.HasValue)

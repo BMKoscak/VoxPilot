@@ -260,13 +260,16 @@ export class LocalSpeechEngine extends EventEmitter {
       let rawTranscript = '';
       let detectedLang = langCode !== 'auto' ? langCode : 'en';
 
-      if (!langEntry.whisper && cleaned.pcm.length <= 16000 * 30) {
-        // Single-pass auto-detection. transformers.js ignores `forced_decoder_ids`, so a custom
-        // logits processor restricts the language token to the user's likely languages
-        // (e.g. Slovenian + English) and then forces the task / no-timestamps tokens.
+      if (cleaned.pcm.length <= 16000 * 30) {
+        // Single pass for every utterance up to 30 s. transformers.js ignores `forced_decoder_ids`, so a
+        // custom logits processor restricts the language token (the chosen language, or the user's likely
+        // languages in auto mode, e.g. Slovenian + English), forces the task / no-timestamps tokens and
+        // stops decoding as soon as Whisper starts looping ("zbudi se zbudi se zbudi se ...").
         const gc = asr.model.generation_config || {};
         const langToId = gc.lang_to_id || {};
-        const allowedCodes = Array.isArray(options.autoLanguages) ? options.autoLanguages : [];
+        const allowedCodes = langEntry.whisper
+          ? [langEntry.code]
+          : (Array.isArray(options.autoLanguages) ? options.autoLanguages : []);
         let allowedIds = allowedCodes
           .map((c) => langToId[`<|${String(c).toLowerCase()}|>`])
           .filter((v) => v !== undefined);
@@ -275,12 +278,16 @@ export class LocalSpeechEngine extends EventEmitter {
         const taskId = taskToId[translateToEnglish ? 'translate' : 'transcribe'];
         const startId = gc.decoder_start_token_id ?? 50258;
 
+        // Token budget from the audio length (~3 words/s, up to ~4 tokens per Slovenian word). A fixed
+        // 160-token budget let a confused decoder ramble for seconds on a one-word command.
+        const maxNewTokens = Math.min(160, Math.max(24, Math.round(cleaned.durationSec * 14) + 16));
+
         const feat = await asr.processor(cleaned.pcm);
         const seq = await asr.model.generate({
           inputs: feat.input_features,
           decoder_input_ids: [startId],
           logits_processor: [new WhisperLanguageGate(allowedIds, taskId, gc.no_timestamps_token_id, gc.eos_token_id)],
-          max_new_tokens: 160
+          max_new_tokens: maxNewTokens
         });
         const tokenIds = seq[0].tolist().map(Number);
         if (tokenIds.length > 1) {
@@ -388,10 +395,32 @@ class WhisperLanguageGate extends LogitsProcessor {
         forceToken(data, this.noTimestampsId);
       } else if (len === 4 && this.eosId != null) {
         data[Number(this.eosId)] = -Infinity;
+      } else if (len > 6 && this.eosId != null && isLooping(inputIds[i], 4)) {
+        // Repetition loop: end the transcript now instead of burning the whole token budget.
+        forceToken(data, this.eosId);
       }
     }
     return logits;
   }
+}
+
+/** True when the text tokens end in the same n-gram repeated (1-gram ×5, 2-gram ×4, 3..6-gram ×3). */
+function isLooping(ids, textStart) {
+  const seq = [];
+  for (let i = textStart; i < ids.length; i++) seq.push(Number(ids[i]));
+  for (let k = 1; k <= 6; k++) {
+    const reps = k === 1 ? 5 : k === 2 ? 4 : 3;
+    if (seq.length < k * reps) continue;
+    let loop = true;
+    const end = seq.length;
+    for (let r = 1; r < reps && loop; r++) {
+      for (let j = 0; j < k; j++) {
+        if (seq[end - 1 - j] !== seq[end - 1 - j - r * k]) { loop = false; break; }
+      }
+    }
+    if (loop) return true;
+  }
+  return false;
 }
 
 function forceToken(data, tokenId) {
@@ -420,6 +449,9 @@ function cleanWhisperHallucinations(text) {
     .replace(/^\s*\[.*?\]\s*$/g, '')
     .replace(/^\s*\(.*?\)\s*$/g, '')
     .replace(/\s+/g, ' ')
+    .trim()
+    // Collapse a phrase repeated back to back ("zbudi se zbudi se zbudi se" → "zbudi se").
+    .replace(/(^|[\s,.!?])(\S.{0,40}?)(?:[\s,.!?]+\2){2,}(?=$|[\s,.!?])/giu, '$1$2')
     .trim();
   if (HALLUCINATION_ONLY.some((re) => re.test(stripped))) return '';
   return stripped;

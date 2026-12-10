@@ -74,8 +74,27 @@ public class LocalWhisperClient : IDisposable
         _workerProc = Process.Start(psi);
         if (_workerProc == null) throw new InvalidOperationException("Could not start local Node ONNX Whisper worker.");
 
-        Task.Run(() => ReadStdoutLoopAsync(_workerProc));
+        var proc = _workerProc;
+        Task.Run(() => ReadStdoutLoopAsync(proc));
+        // stderr must be drained: ONNX Runtime / Node warnings otherwise fill the pipe buffer and the worker
+        // blocks mid-transcription (looks like "VoxPilot takes forever to respond").
+        Task.Run(async () =>
+        {
+            try
+            {
+                while (await proc.StandardError.ReadLineAsync() is string line)
+                {
+                    if (line.Length > 0) LastWorkerError = line.Length > 300 ? line[..300] : line;
+                }
+            }
+            catch { }
+        });
     }
+
+    /// <summary>Last line the worker wrote to stderr (diagnostics only).</summary>
+    public string LastWorkerError { get; private set; } = "";
+
+    private readonly SemaphoreSlim _writeLock = new(1, 1);
 
     private async Task ReadStdoutLoopAsync(Process proc)
     {
@@ -294,8 +313,17 @@ public class LocalWhisperClient : IDisposable
         _pending[id] = tcs;
 
         string jsonLine = JsonSerializer.Serialize(dict);
-        await _workerProc!.StandardInput.WriteLineAsync(jsonLine);
-        await _workerProc.StandardInput.FlushAsync();
+        // Transcription and talkback requests come from different threads; interleaved writes corrupt the JSON lines.
+        await _writeLock.WaitAsync();
+        try
+        {
+            await _workerProc!.StandardInput.WriteLineAsync(jsonLine);
+            await _workerProc.StandardInput.FlushAsync();
+        }
+        finally
+        {
+            _writeLock.Release();
+        }
 
         using var cts = new CancellationTokenSource(timeout);
         await using var reg = cts.Token.Register(() =>
