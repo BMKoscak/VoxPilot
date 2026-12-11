@@ -218,6 +218,12 @@ rl.on('line', async (line) => {
       return;
     }
 
+    if (msg.cmd === 'score_candidates') {
+      const res = await speech.scoreCandidates(Array.isArray(msg.phrases) ? msg.phrases : [], { top: msg.top || 5 });
+      emit({ id, ...res });
+      return;
+    }
+
     if (msg.cmd === 'human_tts' || msg.cmd === 'kokoro_tts' || msg.cmd === 'neural_tts') {
       const generated = await generateMultilingualHumanAudio(
         msg.text || 'Ready.',

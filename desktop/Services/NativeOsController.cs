@@ -1444,6 +1444,7 @@ public class NativeOsController
             case "escape": TapVirtualKey(0x1B); return "Pressed Escape";
             case "tab": TapVirtualKey(0x09); return "Pressed Tab";
             case "backspace": TapVirtualKey(0x08); return "Backspace";
+            case "delete_word": KeyChord(CTRL, 0x08); return "Deleted word";
             case "delete": TapVirtualKey(0x2E); return "Deleted";
             case "volume_up": TapVirtualKey(0xAF); TapVirtualKey(0xAF); TapVirtualKey(0xAF); return "Volume up";
             case "volume_down": TapVirtualKey(0xAE); TapVirtualKey(0xAE); TapVirtualKey(0xAE); return "Volume down";

@@ -1008,6 +1008,7 @@ public class SmartVoiceBrain
             (@"^(press escape|escape)$", "escape"),
             (@"^(press tab)$", "tab"),
             (@"^(backspace)$", "backspace"),
+            (@"^(delete word|delete the last word|delete last word)$", "delete_word"),
             (@"^(delete selection|press delete|izbriši|izbrisi)$", "delete"),
             (@"^(start menu|open start)$", "start_menu"),
             (@"^(task view)$", "task_view"),

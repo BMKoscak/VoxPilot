@@ -3,7 +3,7 @@ import os from 'node:os';
 import fs from 'node:fs/promises';
 import { EventEmitter } from 'node:events';
 import { fileURLToPath } from 'node:url';
-import { pipeline, env, LogitsProcessor } from '@huggingface/transformers';
+import { pipeline, env, LogitsProcessor, Tensor, cat } from '@huggingface/transformers';
 import { preprocessPcm16k, writeWav16kMono } from './audio-utils.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -259,37 +259,93 @@ export class LocalSpeechEngine extends EventEmitter {
       const asr = await this.ensureModel(modelId, ecoMode);
       let rawTranscript = '';
       let detectedLang = langCode !== 'auto' ? langCode : 'en';
+      let noSpeechProb = null;
+      let avgLogprob = null;
 
       if (cleaned.pcm.length <= 16000 * 30) {
-        // Single pass for every utterance up to 30 s. transformers.js ignores `forced_decoder_ids`, so a
-        // custom logits processor restricts the language token (the chosen language, or the user's likely
-        // languages in auto mode, e.g. Slovenian + English), forces the task / no-timestamps tokens and
-        // stops decoding as soon as Whisper starts looping ("zbudi se zbudi se zbudi se ...").
+        // Single pass for every utterance up to 30 s: encoder once, a one-step language / no-speech check, then
+        // greedy decoding with a command prompt in that language. transformers.js ignores `forced_decoder_ids`,
+        // so a custom logits processor forces the language / task / no-timestamps tokens and stops decoding as
+        // soon as Whisper starts looping.
         const gc = asr.model.generation_config || {};
         const langToId = gc.lang_to_id || {};
-        const allowedCodes = langEntry.whisper
-          ? [langEntry.code]
-          : (Array.isArray(options.autoLanguages) ? options.autoLanguages : []);
-        let allowedIds = allowedCodes
-          .map((c) => langToId[`<|${String(c).toLowerCase()}|>`])
-          .filter((v) => v !== undefined);
+        const autoCodes = (Array.isArray(options.autoLanguages) ? options.autoLanguages : []).map((c) => String(c).toLowerCase());
+        // A fixed language is a strong preference, not a lock: a Slovenian command spoken while the app is set
+        // to English must still be heard as Slovenian, otherwise Whisper "translates" it into English noise.
+        const allowedCodes = langEntry.whisper ? [langEntry.code, ...autoCodes.filter((c) => c !== langEntry.code)] : autoCodes;
+        const idOf = (c) => langToId[`<|${c}|>`];
+        let allowedIds = allowedCodes.map(idOf).filter((v) => v !== undefined);
         if (allowedIds.length === 0) allowedIds = Object.values(langToId);
         const taskToId = gc.task_to_id || {};
         const taskId = taskToId[translateToEnglish ? 'translate' : 'transcribe'];
         const startId = gc.decoder_start_token_id ?? 50258;
+        const tokenId = (t) => asr.tokenizer.model?.tokens_to_ids?.get?.(t);
+        const noSpeechId = tokenId('<|nospeech|>') ?? tokenId('<|nocaptions|>');
+
+        const feat = await whisperFeatures(asr, cleaned.pcm);
+        // generate() only keeps kwargs listed in forward_params; without this it silently drops
+        // `encoder_outputs` and runs the (expensive) encoder a second time.
+        if (Array.isArray(asr.model.forward_params) && !asr.model.forward_params.includes('encoder_outputs')) {
+          asr.model.forward_params.push('encoder_outputs');
+        }
+        // Run the encoder once and keep its output: language detection, decoding and re-scoring against known
+        // command phrases (scoreCandidates) all reuse it instead of paying for the encoder again.
+        const enc = await asr.model._prepare_encoder_decoder_kwargs_for_generation({
+          inputs_tensor: feat.input_features,
+          model_inputs: { input_features: feat.input_features },
+          model_input_name: 'input_features',
+          generation_config: { guidance_scale: null }
+        });
+
+        // 1. Language + "is this speech at all", from one decoder step after <|startoftranscript|> (no prompt).
+        const det = await asr.model.forward({
+          encoder_outputs: enc.encoder_outputs,
+          decoder_input_ids: new Tensor('int64', BigInt64Array.from([BigInt(startId)]), [1, 1])
+        });
+        const row = /** @type {Float32Array} */ (det.logits.data).subarray(0, det.logits.dims[2]);
+        const lse = logSumExp(row);
+        if (noSpeechId != null) noSpeechProb = Math.exp(row[Number(noSpeechId)] - lse);
+        // Whisper strongly over-predicts English for short commands in other languages (on the eval set 77 of 190
+        // Slovenian clips scored English higher, while real English clips scored English higher by 2.6 or more),
+        // so the user's other languages get a head start. A fixed language setting adds a smaller preference.
+        const preferredId = langEntry.whisper ? idOf(langEntry.code) : undefined;
+        const enId = idOf('en');
+        let langId = allowedIds[0];
+        let bestLogit = -Infinity;
+        for (const id of allowedIds) {
+          let v = row[Number(id)];
+          // Only for a short list of languages the user picked (not "any language").
+          if (allowedIds.length <= 4 && Number(id) !== Number(enId)) v += Number(options.nonEnglishBias ?? 2.5);
+          if (Number(id) === Number(preferredId)) v += Number(options.fixedLanguageBias ?? 1.0);
+          if (v > bestLogit) { bestLogit = v; langId = id; }
+        }
+        const langCodeOf = (id) => (Object.entries(langToId).find(([, v]) => Number(v) === Number(id))?.[0] || '').replace(/[<|>]/g, '');
+        detectedLang = langCodeOf(langId) || detectedLang;
+
+        // 2. Context prompt: typical commands in the detected language steer Whisper towards command words and
+        //    proper spelling ("zavihek", not "za vijek").
+        const promptText = buildPrompt(options.promptMode ?? 'lang', detectedLang, autoCodes);
+        const prevId = gc.prev_sot_token_id ?? tokenId('<|startofprev|>');
+        const prefix = [];
+        if (promptText && prevId != null) {
+          const ids = asr.tokenizer.encode(' ' + promptText, { add_special_tokens: false }).map(Number);
+          prefix.push(Number(prevId), ...ids.slice(-200));
+        }
+        prefix.push(Number(startId));
 
         // Token budget from the audio length (~3 words/s, up to ~4 tokens per Slovenian word). A fixed
         // 160-token budget let a confused decoder ramble for seconds on a one-word command.
         const maxNewTokens = Math.min(160, Math.max(24, Math.round(cleaned.durationSec * 14) + 16));
 
-        const feat = await asr.processor(cleaned.pcm);
+        const gate = new WhisperLanguageGate([langId], taskId, gc.no_timestamps_token_id, gc.eos_token_id, prefix.length, null);
         const seq = await asr.model.generate({
           inputs: feat.input_features,
-          decoder_input_ids: [startId],
-          logits_processor: [new WhisperLanguageGate(allowedIds, taskId, gc.no_timestamps_token_id, gc.eos_token_id)],
+          encoder_outputs: enc.encoder_outputs,
+          decoder_input_ids: prefix,
+          logits_processor: [gate],
           max_new_tokens: maxNewTokens
         });
-        const tokenIds = seq[0].tolist().map(Number);
+        const tokenIds = seq[0].tolist().map(Number).slice(prefix.length - 1);
         if (tokenIds.length > 1) {
           const idToLang = new Map(Object.entries(langToId).map(([tok, id]) => [Number(id), tok]));
           const langTok = idToLang.get(tokenIds[1]) || asr.tokenizer.decode([tokenIds[1]], { skip_special_tokens: false });
@@ -299,6 +355,18 @@ export class LocalSpeechEngine extends EventEmitter {
           }
         }
         rawTranscript = asr.tokenizer.decode(tokenIds, { skip_special_tokens: true });
+        avgLogprob = gate.textLogprobs.length ? gate.textLogprobs.reduce((a, b) => a + b, 0) / gate.textLogprobs.length : 0;
+        this.lastClip = {
+          encoderOutputs: enc.encoder_outputs,
+          lang: detectedLang,
+          startId: Number(startId),
+          langToId,
+          taskId: Number(taskId),
+          noTimestampsId: Number(gc.no_timestamps_token_id),
+          eosId: Number(Array.isArray(gc.eos_token_id) ? gc.eos_token_id[0] : gc.eos_token_id),
+          text: asr.tokenizer.decode(tokenIds, { skip_special_tokens: true }).trim(),
+          at: Date.now()
+        };
       } else {
         const isLong = cleaned.pcm.length > 16000 * 30;
         const whisperOpts = {
@@ -318,10 +386,16 @@ export class LocalSpeechEngine extends EventEmitter {
         rawTranscript = out?.text || '';
       }
 
-      const cleanText = cleanWhisperHallucinations(rawTranscript.trim());
+      let cleanText = cleanWhisperHallucinations(rawTranscript.trim());
+      const rejected = cleanText !== '' && isLikelyNonSpeech(noSpeechProb, avgLogprob, options);
+      if (rejected) cleanText = '';
 
       return {
         text: cleanText,
+        rawText: rawTranscript.trim(),
+        rejected,
+        noSpeechProb: noSpeechProb == null ? null : Number(noSpeechProb.toFixed(3)),
+        avgLogprob: avgLogprob == null ? null : Number(avgLogprob.toFixed(3)),
         engine: modelId,
         language: langCode,
         detectedLanguage: detectedLang,
@@ -342,6 +416,72 @@ export class LocalSpeechEngine extends EventEmitter {
         throw whisperErr;
       }
     }
+  }
+
+  /**
+   * Scores phrases against the most recently transcribed clip: the average log-probability Whisper gives each
+   * phrase as the transcript of that audio (forced decoding, no prompt). The free transcript itself is scored
+   * the same way, so the caller can tell "the audio fits this command about as well as what Whisper wrote"
+   * apart from "the audio is something else". For a closed set of commands this is far more robust than
+   * matching the free transcript's spelling ("Povijče glasnost" still scores best as "Povečaj glasnost").
+   * @param {(string|{text: string, lang?: string})[]} phrases candidates; `lang` (e.g. "sl") selects the language
+   *   token they are scored under (default: the clip's detected language)
+   * @returns {Promise<{ok: boolean, lang?: string, transcript?: string, transcriptScore?: number, scores?: {text: string, lang: string, score: number}[], ms?: number}>}
+   */
+  async scoreCandidates(phrases, options = {}) {
+    const clip = this.lastClip;
+    const asr = this.asrPipeline;
+    if (!clip || !asr || !Array.isArray(phrases) || phrases.length === 0) return { ok: false };
+    if (Date.now() - clip.at > Number(options.maxAgeMs ?? 60000)) return { ok: false, error: 'stale clip' };
+    const t0 = Date.now();
+    const headFor = (lang) => {
+      const id = clip.langToId[`<|${lang}|>`];
+      return id === undefined ? null : [clip.startId, Number(id), clip.taskId, clip.noTimestampsId];
+    };
+
+    const items = [{ text: clip.text, lang: clip.lang }];
+    for (const p of phrases) {
+      const it = typeof p === 'string' ? { text: p, lang: clip.lang } : { text: String(p?.text || ''), lang: String(p?.lang || clip.lang).toLowerCase() };
+      if (it.text.trim() && headFor(it.lang)) items.push(it);
+    }
+    if (!headFor(clip.lang)) return { ok: false };
+    const HEAD = 4;
+    const seqs = items.map((it) => [...headFor(it.lang), ...asr.tokenizer.encode(' ' + it.text.trim(), { add_special_tokens: false }).map(Number), clip.eosId]);
+    const scores = new Array(seqs.length).fill(-Infinity);
+    const batch = Number(options.batchSize ?? 8);
+
+    for (let start = 0; start < seqs.length; start += batch) {
+      const chunk = seqs.slice(start, start + batch);
+      const L = Math.max(...chunk.map((s) => s.length));
+      const ids = new BigInt64Array(chunk.length * L);
+      chunk.forEach((s, r) => { for (let p = 0; p < L; p++) ids[r * L + p] = BigInt(p < s.length ? s[p] : clip.eosId); });
+      const decoderIds = new Tensor('int64', ids, [chunk.length, L]);
+      const encRep = chunk.length === 1 ? clip.encoderOutputs : cat(Array.from({ length: chunk.length }, () => clip.encoderOutputs), 0);
+      const out = await asr.model.forward({ encoder_outputs: encRep, decoder_input_ids: decoderIds });
+      const logits = /** @type {Float32Array} */ (out.logits.data);
+      const V = out.logits.dims[2];
+      chunk.forEach((s, r) => {
+        let sum = 0, n = 0;
+        // Position p predicts token p+1; score the text tokens and the final end-of-text.
+        for (let p = HEAD - 1; p < s.length - 1; p++) {
+          const row = logits.subarray((r * L + p) * V, (r * L + p + 1) * V);
+          sum += row[s[p + 1]] - logSumExp(row);
+          n++;
+        }
+        scores[start + r] = n ? sum / n : -Infinity;
+      });
+    }
+
+    const ranked = items.slice(1).map((it, i) => ({ text: it.text, lang: it.lang, score: Number(scores[i + 1].toFixed(4)) }))
+      .sort((a, b) => b.score - a.score);
+    return {
+      ok: true,
+      lang: clip.lang,
+      transcript: clip.text,
+      transcriptScore: Number(scores[0].toFixed(4)),
+      scores: ranked.slice(0, Number(options.top ?? 5)),
+      ms: Date.now() - t0
+    };
   }
 
   async _transcribeViaSapi(pcm16k, culture, startedAt, durationSec) {
@@ -365,43 +505,129 @@ export class LocalSpeechEngine extends EventEmitter {
   }
 }
 
+// Typical commands per language, given to Whisper as "previous text". Keep them short: a long prompt slows
+// every decode step and makes Whisper more likely to repeat prompt words on noise.
+const COMMAND_PROMPTS = {
+  sl: 'Zbudi se. Odpri Chrome. Zapri zavihek. Klikni na prvo povezavo. Pomakni dol. Poišči recepte. Koliko je ura? Pojdi spat.',
+  en: 'Wake up. Open Chrome. Close tab. Click the first link. Scroll down. Search for recipes. What time is it? Go to sleep.',
+};
+
+function buildPrompt(mode, lang, autoCodes) {
+  if (mode === 'none') return '';
+  if (mode === 'bi') {
+    return [...new Set([lang, ...autoCodes])].map((c) => COMMAND_PROMPTS[c]).filter(Boolean).join(' ');
+  }
+  return COMMAND_PROMPTS[lang] || '';
+}
+
 /**
- * Whisper decoder prefix control for auto-detect mode:
- *   step 1 (<|lang|>)        -> only the allowed language tokens
+ * Decides whether a decoded clip was really speech. Whisper's own signal: the probability of <|nospeech|>
+ * right after <|startoftranscript|>, combined with how confident the decoded text was (average log-prob).
+ */
+function isLikelyNonSpeech(noSpeechProb, avgLogprob, options = {}) {
+  if (noSpeechProb == null || avgLogprob == null) return false;
+  const nsp = Number(options.noSpeechThreshold ?? 0.5);
+  const lp = Number(options.logprobThreshold ?? -0.9);
+  // Measured on the eval set: noise 0.78–0.92, real speech (clean, fast or noisy) at most ~0.52.
+  if (noSpeechProb > Number(options.noSpeechHardThreshold ?? 0.7)) return true;
+  if (noSpeechProb > nsp && avgLogprob < lp) return true;
+  return avgLogprob < Number(options.garbageLogprob ?? -1.6);
+}
+
+/**
+ * Whisper decoder control. Positions are counted after the prompt prefix (which ends in <|startoftranscript|>):
+ *   step 1 (<|lang|>)        -> only the allowed language tokens (+ preference bias); records P(<|nospeech|>)
  *   step 2 (<|task|>)        -> forced transcribe / translate
  *   step 3 (<|notimestamps|>) -> forced
  *   step 4 (first text token) -> no immediate end-of-text
+ *   later                    -> end-of-text when the text starts looping
+ * Text steps record the log-prob of the (greedy) choice for a confidence score.
  */
 class WhisperLanguageGate extends LogitsProcessor {
-  constructor(allowedLangIds, taskId, noTimestampsId, eosId) {
+  constructor(allowedLangIds, taskId, noTimestampsId, eosId, prefixLen = 1, noSpeechId = null, bias = new Map()) {
     super();
     this.allowed = new Set(allowedLangIds.map(Number));
     this.taskId = taskId;
     this.noTimestampsId = noTimestampsId;
     this.eosId = Array.isArray(eosId) ? eosId[0] : eosId;
+    this.prefixLen = prefixLen;
+    this.noSpeechId = noSpeechId == null ? null : Number(noSpeechId);
+    this.bias = bias;
+    this.noSpeechProb = null;
+    this.textLogprobs = [];
   }
 
   _call(inputIds, logits) {
     for (let i = 0; i < inputIds.length; i++) {
-      const len = inputIds[i].length;
+      const step = inputIds[i].length - this.prefixLen + 1;
       const data = /** @type {Float32Array} */ (logits[i].data);
-      if (len === 1) {
+      if (step === 1) {
+        if (this.noSpeechId != null) {
+          this.noSpeechProb = Math.exp(data[this.noSpeechId] - logSumExp(data));
+        }
         for (let t = 0; t < data.length; t++) {
           if (!this.allowed.has(t)) data[t] = -Infinity;
+          else if (this.bias.has(t)) data[t] += this.bias.get(t);
         }
-      } else if (len === 2 && this.taskId != null) {
+      } else if (step === 2 && this.taskId != null) {
         forceToken(data, this.taskId);
-      } else if (len === 3 && this.noTimestampsId != null) {
+      } else if (step === 3 && this.noTimestampsId != null) {
         forceToken(data, this.noTimestampsId);
-      } else if (len === 4 && this.eosId != null) {
-        data[Number(this.eosId)] = -Infinity;
-      } else if (len > 6 && this.eosId != null && isLooping(inputIds[i], 4)) {
-        // Repetition loop: end the transcript now instead of burning the whole token budget.
-        forceToken(data, this.eosId);
+      } else if (step >= 4) {
+        if (step === 4 && this.eosId != null) data[Number(this.eosId)] = -Infinity;
+        if (step > 6 && this.eosId != null && isLooping(inputIds[i], this.prefixLen + 3)) {
+          // Repetition loop: end the transcript now instead of burning the whole token budget.
+          forceToken(data, this.eosId);
+          continue;
+        }
+        let max = -Infinity;
+        for (let t = 0; t < data.length; t++) if (data[t] > max) max = data[t];
+        this.textLogprobs.push(max - logSumExp(data));
       }
     }
     return logits;
   }
+}
+
+/**
+ * Whisper log-mel features, identical to `asr.processor(pcm)` but computed only over the real audio.
+ * The stock extractor zero-pads every clip to 30 s and runs the STFT over all 3000 frames (~0.5 s on a
+ * laptop CPU for a 2 s command); frames that only see the zero padding always get the same floor value,
+ * so they are filled in directly.
+ */
+export async function whisperFeatures(asr, pcm) {
+  const fe = asr.processor?.feature_extractor;
+  const cfg = fe?.config;
+  if (!fe || typeof fe._extract_fbank_features !== 'function' || !cfg?.hop_length || !cfg?.n_fft
+    || pcm.length >= (cfg.n_samples ?? 480000) - cfg.n_fft) {
+    return asr.processor(pcm);
+  }
+  const hop = cfg.hop_length;
+  const totalFrames = cfg.nb_max_frames ?? 3000;
+  const shortLen = Math.ceil((pcm.length + cfg.n_fft) / hop) * hop;
+  const waveform = new Float32Array(shortLen);
+  waveform.set(pcm);
+  const part = await fe._extract_fbank_features(waveform);
+  const [mels, frames] = part.dims;
+  const src = /** @type {Float32Array} */ (part.data);
+  let maxNorm = -Infinity;
+  for (let i = 0; i < src.length; i++) if (src[i] > maxNorm) maxNorm = src[i];
+  // Normalisation is (max(x, max - 8) + 4) / 4 with x = log10(mel floor 1e-10) = -10 for silent frames.
+  const maxLog = maxNorm * 4 - 4;
+  const fill = (Math.max(-10, maxLog - 8) + 4) / 4;
+  const out = new Float32Array(mels * totalFrames).fill(fill);
+  const keep = Math.min(frames, totalFrames);
+  for (let m = 0; m < mels; m++) out.set(src.subarray(m * frames, m * frames + keep), m * totalFrames);
+  return { input_features: new Tensor('float32', out, [1, mels, totalFrames]) };
+}
+
+function logSumExp(data) {
+  let max = -Infinity;
+  for (let t = 0; t < data.length; t++) if (data[t] > max) max = data[t];
+  if (max === -Infinity) return max;
+  let sum = 0;
+  for (let t = 0; t < data.length; t++) sum += Math.exp(data[t] - max);
+  return max + Math.log(sum);
 }
 
 /** True when the text tokens end in the same n-gram repeated (1-gram ×5, 2-gram ×4, 3..6-gram ×3). */

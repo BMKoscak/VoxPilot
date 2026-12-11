@@ -111,6 +111,7 @@ public class AudioCaptureAndDspService : IDisposable
     private long _lastVoiceTick;
     private double _noiseFloor;
     private int _loudFrames;
+    private int _voicedFrames;
 
     // Optional 3-second custom voice clip recording
     private volatile bool _recordingCustomClip;
@@ -281,15 +282,12 @@ public class AudioCaptureAndDspService : IDisposable
             return;
         }
 
-        // Adaptive gate: follows the room's noise floor. In a quiet room soft / unclear speech still opens the
-        // gate (down to 0.6× the slider value); with a fan or traffic the gate rises above the noise so the
-        // phrase can actually end. The slider stays the reference point.
+        // Adaptive gate: the sensitivity slider is the floor; with a fan, traffic or music the gate rises well above
+        // the measured noise so background sound neither starts a phrase nor keeps one from ending.
         double gate = Math.Max(0.004, VadThreshold);
         if (_noiseFloor > 0)
         {
-            double lo = Math.Max(0.004, VadThreshold * 0.6);
-            double hi = Math.Max(lo, Math.Max(VadThreshold, _noiseFloor * 2.2));
-            gate = Math.Clamp(_noiseFloor * 3.2, lo, hi);
+            gate = Math.Max(gate, _noiseFloor * 3.0);
         }
 
         if (!_inSpeech)
@@ -309,6 +307,7 @@ public class AudioCaptureAndDspService : IDisposable
                 _loudFrames = 0;
                 _inSpeech = true;
                 _lastVoiceTick = now;
+                _voicedFrames = 2;
                 _speechFrames.Clear();
                 while (_preRoll.Count > 0) _speechFrames.Add(_preRoll.Dequeue());
                 OnSpeechGateChanged?.Invoke(true);
@@ -321,6 +320,7 @@ public class AudioCaptureAndDspService : IDisposable
             {
                 _lastVoiceTick = now;
             }
+            if (rms >= gate) _voicedFrames++;
 
             long silenceMs = now - _lastVoiceTick;
             bool hitMaxDuration = _speechFrames.Count >= 300; // 15s max phrase
@@ -333,7 +333,11 @@ public class AudioCaptureAndDspService : IDisposable
                 int totalSamples = 0;
                 foreach (var f in _speechFrames) totalSamples += f.Length;
 
-                if (totalSamples >= SampleRate / 4) // >= 250ms
+                // >= 250 ms in total and >= 200 ms actually above the gate: a knock, click or cough burst followed by
+                // half a second of room noise is not a command and only blocks the recognizer.
+                int voiced = _voicedFrames;
+                _voicedFrames = 0;
+                if (totalSamples >= SampleRate / 4 && voiced >= 4)
                 {
                     byte[] pcmBytes = new byte[totalSamples * 2];
                     int offset = 0;

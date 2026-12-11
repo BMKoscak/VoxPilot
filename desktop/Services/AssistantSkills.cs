@@ -173,7 +173,9 @@ public sealed class AssistantSkills : IDisposable
     private BrainDecision? TryTimer(string q, string lang)
     {
         bool mentionsTimer = Regex.IsMatch(q, @"\b(?:timer|countdown|časovnik\w*|casovnik\w*|štoparic\w*|stoparic\w*|odštevaj|odstevaj|odštevanje|odstevanje|minutnik\w*)\b");
-        bool startLike = Regex.IsMatch(q, @"^(?:wake me(?: up)?|zbudi me|count down|odštej|odstej)\s+(?:in|čez|cez|za)\b");
+        bool startLike = Regex.IsMatch(q, @"^(?:wake me(?: up)?|zbudi me|count down|odštej|odstej)\s+(?:in|čez|cez|za)\b")
+            // "Nastavi časovnik za 5 minut" with the noun misheard ("Nastavice sa onik za 5 minut", "set a time for 5 minutes").
+            || Regex.IsMatch(SpokenNumbers.Replace(q), @"^(?:nastav\w*|set)\s+(?:\S+\s+){0,3}(?:za|na|for)\s+\d+\s+(?:minut\w*|sekund\w*|ur[aeio]?|minutes?|seconds?|hours?)$");
         if (!mentionsTimer && !startLike) return null;
         if (!TryParseDuration(q, out var dur) || dur.TotalSeconds < 1)
         {
@@ -1011,7 +1013,7 @@ public sealed class AssistantSkills : IDisposable
     private static HttpClient CreateHttp()
     {
         var h = new HttpClient { Timeout = TimeSpan.FromSeconds(8) };
-        h.DefaultRequestHeaders.UserAgent.ParseAdd("VoxPilot/3.2");
+        h.DefaultRequestHeaders.UserAgent.ParseAdd("VoxPilot/3.3");
         return h;
     }
 

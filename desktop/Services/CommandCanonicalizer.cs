@@ -88,7 +88,7 @@ public static class CommandCanonicalizer
             (@"^(?:go to\s+)?(?:the\s+)?bottom(?: of the page)?$|^(?:pojdi\s+)?na dno(?: strani)?$", "go bottom"),
             (@"^(?:nazaj|pojdi nazaj|vrni se|go back|back|previous page)$", "go back"),
             (@"^(?:naprej|pojdi naprej|go forward|forward|next page)$", "go forward"),
-            (@"^(?:osveži|osvezi|osveži stran|osvezi stran|ponovno naloži|ponovno nalozi|reload|refresh|refresh page|reload page)$", "refresh"),
+            (@"^(?:osveži|osvezi|osveži stran|osvezi stran|ponovno naloži|ponovno nalozi|reload|refresh|refresh page|reload page|refresh the page|reload the page|refresh this page)$", "refresh"),
             (@"^(?:naslovna vrstica|pojdi v naslovno vrstico|address bar)$", "address bar"),
             (@"^(?:približaj|priblizaj|zoom in)$", "zoom in"),
             (@"^(?:oddalji|zoom out)$", "zoom out"),
@@ -106,8 +106,9 @@ public static class CommandCanonicalizer
             (@"^(?:pritisni\s+)?(?:tab|tabulator)$", "press tab"),
             (@"^(?:pritisni\s+)?(?:presledek|preslednica|space|press space)$", "press space"),
             (@"^(?:briši|brisi|vračalka|vracalka)$", "backspace"),
-            (@"^(?:nova vrstica|v novo vrstico)$", "new line"),
-            (@"^(?:nov odstavek)$", "new paragraph"),
+            (@"^(?:nova vrstica|v novo vrstico|new line|next line|newline)$", "new line"),
+            (@"^(?:nov odstavek|new paragraph)$", "new paragraph"),
+            (@"^(?:izbriši|izbrisi|briši|brisi)\s+(?:zadnjo\s+)?besedo$|^(?:delete|remove)\s+(?:the\s+)?(?:last\s+)?word$", "delete word"),
 
             // ---------- windows
             (@"^(?:pomanjšaj|pomanjsaj|minimiziraj|skrij)\s+(?:to\s+)?(?:okno|aplikacijo)$|^(?:pomanjšaj|pomanjsaj|minimiziraj)$", "minimize"),
@@ -135,7 +136,7 @@ public static class CommandCanonicalizer
             // ---------- media & system
             (@"^(?:glasneje|bolj glasno|povečaj glasnost|povecaj glasnost|zvok gor|turn (?:it|the volume) up)$", "volume up"),
             (@"^(?:tišje|tisje|bolj tiho|zmanjšaj glasnost|zmanjsaj glasnost|zvok dol|turn (?:it|the volume) down)$", "volume down"),
-            (@"^(?:utišaj|utisaj|izklopi zvok|vklopi zvok|brez zvoka)$", "mute"),
+            (@"^(?:utišaj|utisaj|izklopi zvok|vklopi zvok|brez zvoka)$|^(?:utišaj|utisaj)\s+(?:zvok|računalnik|racunalnik|glasbo|vse)$", "mute"),
             (@"^(?:predvajaj|ustavi|pavza|nadaljuj|premor)$", "play pause"),
             (@"^(?:naslednja|naslednjo)\s+(?:pesem|skladbo|skladba)$", "next track"),
             (@"^(?:prejšnja|prejsnja|prejšnjo|prejsnjo)\s+(?:pesem|skladbo|skladba)$", "previous track"),
@@ -159,6 +160,7 @@ public static class CommandCanonicalizer
         "refresh", "show numbers", "show grid", "hide", "click", "double click", "right click", "press enter",
         "press escape", "minimize", "maximize", "show desktop", "switch window", "snap left", "snap right",
         "copy", "paste", "cut", "undo", "redo", "save", "select all", "volume up", "volume down", "mute",
+        "new line", "new paragraph", "delete word", "nova vrstica", "nov odstavek", "izbriši besedo", "utišaj zvok",
         "click first link", "open first result", "move mouse up", "move mouse down", "move mouse left", "move mouse right",
         "zapri zavihek", "zapri vse zavihke", "zapri aplikacijo", "zapri program", "zapri okno", "nov zavihek",
         "naslednji zavihek", "prejšnji zavihek", "fotografiraj", "slikaj", "naredi fotografijo", "posnetek zaslona",
@@ -168,6 +170,22 @@ public static class CommandCanonicalizer
         "shrani", "izberi vse", "glasneje", "tišje", "utišaj", "premakni miško gor", "premakni miško dol",
         "premakni miško levo", "premakni miško desno"
     };
+
+    /// <summary>
+    /// True when the text is a command as spoken, without any guessing: an exact rule match for a fixed command,
+    /// or a payload command ("odpri …", "open …", "poišči …") whose verb was heard exactly.
+    /// </summary>
+    public static bool IsExactCommand(string norm)
+    {
+        if (string.IsNullOrWhiteSpace(norm)) return false;
+        string s = FixSlips(StripPoliteness(norm));
+        if (TryMouseCommand(s) != null) return true;
+        string? ruled = ApplyRules(s, out bool payload);
+        if (ruled == null) return false;
+        if (!payload) return true;
+        string first = s.Split(' ')[0];
+        return CommandVerbs.Contains(first);
+    }
 
     public static string Canonicalize(string norm, bool allowFuzzy = true, double fuzzyThreshold = 0.82)
     {
@@ -374,7 +392,12 @@ public static class CommandCanonicalizer
     {
         (new Regex(@"\b(?:kliknji|kliknij|klikne|kliknite|klinki|kliki)\b", RegexOptions.Compiled), "klikni"),
         (new Regex(@"\b(?:zapre|zaprite|zapr|zaprij|zaprej)\b", RegexOptions.Compiled), "zapri"),
-        (new Regex(@"\b(?:odpre|odprite|odprij|odprej)\b", RegexOptions.Compiled), "odpri"),
+        (new Regex(@"\b(?:odpre|odprite|odprij|odprej|odpris)\b", RegexOptions.Compiled), "odpri"),
+        // "Odpri nov zavihek" / "Odpri Word" run together or split by Whisper ("Odprinno zavihek", "Od privord").
+        (new Regex(@"\bodpri[mn]n?o\b", RegexOptions.Compiled), "odpri nov"),
+        (new Regex(@"^od\s+pri(?=\w{2,})", RegexOptions.Compiled), "odpri "),
+        // "Poišči …" heard as "Pojihšči", "Pojisti", "Pojšči".
+        (new Regex(@"\b(?:pojihšči|pojihsci|pojišči|pojisci|pojisti|pojšči|pojsci|poišći|poisci)\b", RegexOptions.Compiled), "poišči"),
         (new Regex(@"\b(?:premaknim|premakne|premaknite|premakn)\b", RegexOptions.Compiled), "premakni"),
         (new Regex(@"\b(?:pomaknim|pomakne|pomaknite)\b", RegexOptions.Compiled), "pomakni"),
         (new Regex(@"\b(?:za vihek|za vihak|zavihak|zavihk|za vijek|zavijek)\b", RegexOptions.Compiled), "zavihek"),

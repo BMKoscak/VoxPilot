@@ -16,6 +16,21 @@ public class WhisperTranscribeResult
     public int LatencyMs { get; set; }
     public string Engine { get; set; } = "whisper-tiny";
     public bool Skipped { get; set; }
+    /// <summary>Transcript before noise rejection / hallucination cleanup.</summary>
+    public string RawText { get; set; } = "";
+    /// <summary>True when the worker judged the clip to be noise rather than speech.</summary>
+    public bool Rejected { get; set; }
+    public double? NoSpeechProb { get; set; }
+    public double? AvgLogprob { get; set; }
+    public double DurationSec { get; set; }
+}
+
+public class CandidateScores
+{
+    public string Transcript { get; set; } = "";
+    public double TranscriptScore { get; set; }
+    public System.Collections.Generic.List<(string Text, string Lang, double Score)> Ranked { get; } = new();
+    public int Ms { get; set; }
 }
 
 /// <summary>
@@ -240,8 +255,44 @@ public class LocalWhisperClient : IDisposable
             DetectedLanguage = res.TryGetProperty("detectedLanguage", out var dl) ? (dl.GetString() ?? "en") : "en",
             LatencyMs = res.TryGetProperty("latencyMs", out var lp) && lp.TryGetInt32(out int ms) ? ms : 0,
             Engine = modelId,
-            Skipped = res.TryGetProperty("skipped", out var sk) && sk.ValueKind == JsonValueKind.True
+            Skipped = res.TryGetProperty("skipped", out var sk) && sk.ValueKind == JsonValueKind.True,
+            RawText = res.TryGetProperty("rawText", out var rt) && rt.ValueKind == JsonValueKind.String ? (rt.GetString() ?? "") : "",
+            Rejected = res.TryGetProperty("rejected", out var rj) && rj.ValueKind == JsonValueKind.True,
+            NoSpeechProb = res.TryGetProperty("noSpeechProb", out var ns) && ns.ValueKind == JsonValueKind.Number ? ns.GetDouble() : null,
+            AvgLogprob = res.TryGetProperty("avgLogprob", out var al) && al.ValueKind == JsonValueKind.Number ? al.GetDouble() : null,
+            DurationSec = res.TryGetProperty("durationSec", out var du) && du.ValueKind == JsonValueKind.Number ? du.GetDouble() : 0
         };
+    }
+
+    /// <summary>
+    /// Asks the worker how well each phrase fits the audio of the last transcribed clip
+    /// (average log-probability; the free transcript is scored the same way for reference).
+    /// </summary>
+    public async Task<CandidateScores?> ScoreCandidatesAsync(System.Collections.Generic.IReadOnlyList<(string Text, string Lang)> phrases)
+    {
+        if (phrases.Count == 0 || _workerProc == null || _workerProc.HasExited) return null;
+        var payload = new System.Collections.Generic.List<object>();
+        foreach (var (text, lang) in phrases) payload.Add(new { text, lang });
+        var res = await SendRequestAsync(new { cmd = "score_candidates", phrases = payload, top = 5 }, TimeSpan.FromSeconds(20));
+        if (!res.TryGetProperty("ok", out var ok) || ok.ValueKind != JsonValueKind.True) return null;
+
+        var result = new CandidateScores
+        {
+            Transcript = res.TryGetProperty("transcript", out var t) ? (t.GetString() ?? "") : "",
+            TranscriptScore = res.TryGetProperty("transcriptScore", out var ts) && ts.ValueKind == JsonValueKind.Number ? ts.GetDouble() : double.NegativeInfinity,
+            Ms = res.TryGetProperty("ms", out var ms) && ms.TryGetInt32(out int m) ? m : 0
+        };
+        if (res.TryGetProperty("scores", out var arr) && arr.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var e in arr.EnumerateArray())
+            {
+                result.Ranked.Add((
+                    e.TryGetProperty("text", out var et) ? (et.GetString() ?? "") : "",
+                    e.TryGetProperty("lang", out var el) ? (el.GetString() ?? "") : "",
+                    e.TryGetProperty("score", out var es) && es.ValueKind == JsonValueKind.Number ? es.GetDouble() : double.NegativeInfinity));
+            }
+        }
+        return result;
     }
 
     public async Task<(short[]? pcmSamples, int sampleRate, string? mp3FilePath)> SynthesizeHumanVoiceAsync(

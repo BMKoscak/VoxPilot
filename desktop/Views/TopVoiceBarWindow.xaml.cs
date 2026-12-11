@@ -60,6 +60,7 @@ public partial class TopVoiceBarWindow : Window
 
         _projectRoot = ResolveProjectRoot();
         _configPath = Path.Combine(_projectRoot, "data", "desktop_config.json");
+        RecognitionLog.Init(Path.Combine(_projectRoot, "data"));
         Config = AppConfig.Load(_configPath);
         CurrentPalette = WindowsThemeAndGlassService.BuildPalette(Config.ThemeMode);
 
@@ -487,6 +488,12 @@ public partial class TopVoiceBarWindow : Window
                 Config.EffectiveAutoLanguages,
                 string.IsNullOrWhiteSpace(Config.LastDetectedLanguage) ? "en" : Config.LastDetectedLanguage);
 
+            RecognitionLog.Write(
+                $"heard [{stt.DetectedLanguage}] {(int)sinceSpeechEnd.ElapsedMilliseconds}ms {stt.DurationSec:0.0}s " +
+                $"nospeech={stt.NoSpeechProb?.ToString("0.00") ?? "-"} logprob={stt.AvgLogprob?.ToString("0.00") ?? "-"}" +
+                $"{(stt.Rejected ? " REJECTED-AS-NOISE" : "")}{(stt.Skipped ? " SKIPPED" : "")} " +
+                $"raw=\"{stt.RawText}\" text=\"{stt.Text}\"");
+
             if (stt.Skipped || string.IsNullOrWhiteSpace(stt.Text)) return;
 
             // UI Automation focus inspection can take 50–300 ms (and can stall on busy apps); doing it on the
@@ -494,6 +501,11 @@ public partial class TopVoiceBarWindow : Window
             FocusContextInfo focusSnapshot;
             try { focusSnapshot = await Task.Run(() => OsController.InspectFocusContext()); }
             catch { focusSnapshot = new FocusContextInfo(); }
+
+            // Unclear short command → score the closest known commands against the audio itself.
+            string recognized = await CommandRescorer.ImproveAsync(
+                WhisperClient, stt.Text, CurrentState, Config, focusSnapshot.IsTextInputFocused,
+                payload => OsController.FindBestMatchingApp(payload, allowSoundAlike: true) != null);
 
             await Dispatcher.InvokeAsync(() =>
             {
@@ -510,7 +522,7 @@ public partial class TopVoiceBarWindow : Window
                     }
                     _pendingDetectedLanguage = det;
                 }
-                ExecuteRecognizedSpeech(stt.Text, (int)sinceSpeechEnd.ElapsedMilliseconds, focusSnapshot);
+                ExecuteRecognizedSpeech(recognized, (int)sinceSpeechEnd.ElapsedMilliseconds, focusSnapshot);
             });
         }
         catch (Exception ex)
@@ -530,6 +542,8 @@ public partial class TopVoiceBarWindow : Window
     {
         var focusSnapshot = focus ?? OsController.InspectFocusContext();
         var decision = Brain.ProcessUtterance(text, CurrentState, Config, focusSnapshot);
+        RecognitionLog.Write(
+            $"  → [{CurrentState}{(focusSnapshot.IsTextInputFocused ? ", text field" : "")}] {decision.ActionCategory}: {decision.StatusFeedback}");
 
         if (decision.NewListeningState.HasValue)
         {
