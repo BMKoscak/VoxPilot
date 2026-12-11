@@ -113,6 +113,15 @@ public class NativeOsController
     [DllImport("user32.dll")]
     private static extern bool GetGUIThreadInfo(uint idThread, ref GUITHREADINFO lpgui);
 
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern short VkKeyScanEx(char ch, IntPtr dwhkl);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetKeyboardLayout(uint idThread);
+
+    [DllImport("user32.dll")]
+    private static extern uint MapVirtualKeyEx(uint uCode, uint uMapType, IntPtr dwhkl);
+
     [DllImport("shell32.dll", CallingConvention = CallingConvention.StdCall)]
     private static extern uint SHAppBarMessage(uint dwMessage, ref APPBARDATA pData);
 
@@ -614,7 +623,63 @@ public class NativeOsController
         }
     }
 
-    public DiscoveredApp? FindBestMatchingApp(string spokenQuery)
+    /// <param name="allowSoundAlike">Also accept names that only sound alike ("krom" → Chrome, "spotifaj" → Spotify).
+    /// Only for explicit "open X" / "close X", never for bare phrases.</param>
+    public DiscoveredApp? FindBestMatchingApp(string spokenQuery, bool allowSoundAlike = false)
+    {
+        var exact = FindBestMatchingAppCore(spokenQuery);
+        if (exact != null || !allowSoundAlike) return exact;
+        return FindSoundAlikeApp(spokenQuery);
+    }
+
+    private static readonly Dictionary<string, string> SpokenAppAliases = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["google"] = "chrome", ["gugl"] = "chrome", ["google chrome"] = "chrome", ["krom"] = "chrome", ["kroma"] = "chrome", ["chroma"] = "chrome",
+        ["worda"] = "word", ["vord"] = "word", ["excela"] = "excel", ["eksel"] = "excel", ["ekscel"] = "excel",
+        ["powerpointa"] = "powerpoint", ["paverpoint"] = "powerpoint", ["spotifyja"] = "spotify", ["spotifaj"] = "spotify",
+        ["discorda"] = "discord", ["diskord"] = "discord", ["teamse"] = "teams", ["tims"] = "teams", ["edga"] = "edge", ["edž"] = "edge",
+        ["fajerfoks"] = "firefox", ["firefoxa"] = "firefox", ["kalkulatorja"] = "calculator", ["beležnice"] = "notepad",
+        ["raziskovalca"] = "file explorer", ["nastavitev"] = "windows settings", ["outlooka"] = "outlook", ["autluk"] = "outlook"
+    };
+
+    private DiscoveredApp? FindSoundAlikeApp(string spokenQuery)
+    {
+        string q = NormalizeText(spokenQuery);
+        if (q.Length < 3 || q.Split(' ').Length > 3) return null;
+        if (SpokenAppAliases.TryGetValue(q, out var alias))
+        {
+            var viaAlias = FindBestMatchingAppCore(alias);
+            if (viaAlias != null) return viaAlias;
+        }
+
+        string qKey = FuzzyPhrase.Key(q);
+        // Slovenian case endings on app names ("Chroma", "Spotifyja", "Worda").
+        string qKeyBase = System.Text.RegularExpressions.Regex.Replace(qKey, @"(?:ja|a|e|u|om)$", "");
+        DiscoveredApp? best = null;
+        double bestScore = 0;
+        foreach (var app in InstalledApps)
+        {
+            var names = new List<string> { NormalizeText(app.Name) };
+            names.AddRange(NormalizeText(app.Name).Split(' ').Where(w => w.Length >= 3));
+            if (!string.IsNullOrWhiteSpace(app.CustomNicknames))
+                names.AddRange(app.CustomNicknames.Split(',', ';', '|').Select(NormalizeText).Where(s => s.Length >= 3));
+
+            foreach (var n in names)
+            {
+                string nk = FuzzyPhrase.Key(n);
+                if (nk.Length < 3) continue;
+                foreach (var k in new[] { qKey, qKeyBase })
+                {
+                    if (k.Length < 3 || Math.Abs(k.Length - nk.Length) > Math.Max(2, nk.Length / 3)) continue;
+                    double sc = k == nk ? 1.0 : 1.0 - (double)FuzzyPhrase.Levenshtein(k, nk) / Math.Max(k.Length, nk.Length);
+                    if (sc > bestScore) { bestScore = sc; best = app; }
+                }
+            }
+        }
+        return bestScore >= 0.74 ? best : null;
+    }
+
+    private DiscoveredApp? FindBestMatchingAppCore(string spokenQuery)
     {
         string q = NormalizeText(spokenQuery);
         if (string.IsNullOrWhiteSpace(q)) return null;
@@ -718,42 +783,74 @@ public class NativeOsController
 
     public List<UiNumberBadge> ScanClickableElements()
     {
-        var badges = new List<UiNumberBadge>();
+        var badges = ScanVisibleElements(linksOnly: false, maxItems: 99);
+        for (int i = 0; i < badges.Count; i++) badges[i].Number = i + 1;
+        ActiveNumberBadges = badges;
+        return badges;
+    }
+
+    /// <summary>
+    /// Fast UIAutomation scan of the target window using a CacheRequest (one cross-process round trip
+    /// instead of 5 per element — this was very slow in Chrome). Returns visible, enabled elements
+    /// sorted top-to-bottom, left-to-right, so "link 1" is the first link you see on the page.
+    /// </summary>
+    public List<UiNumberBadge> ScanVisibleElements(bool linksOnly, int maxItems = 150)
+    {
+        var found = new List<UiNumberBadge>();
         IntPtr fg = _lastExternalForegroundHwnd != IntPtr.Zero ? _lastExternalForegroundHwnd : GetForegroundWindow();
-        if (fg == IntPtr.Zero) return badges;
+        if (fg == IntPtr.Zero) return found;
 
         try
         {
             var root = AutomationElement.FromHandle(fg);
-            if (root == null) return badges;
+            if (root == null) return found;
+            Rect winRect = root.Current.BoundingRectangle;
 
-            var condition = new OrCondition(
-                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button),
-                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Hyperlink),
-                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.TabItem),
-                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.MenuItem),
-                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.CheckBox),
-                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Edit)
-            );
+            System.Windows.Automation.Condition condition = linksOnly
+                ? new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Hyperlink)
+                : new OrCondition(
+                    new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button),
+                    new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Hyperlink),
+                    new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.TabItem),
+                    new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.MenuItem),
+                    new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.CheckBox),
+                    new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem),
+                    new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Edit));
 
-            var all = root.FindAll(TreeScope.Descendants, condition);
-            int num = 1;
-            int maxItems = Math.Min(all.Count, 55);
-            for (int i = 0; i < all.Count && badges.Count < maxItems; i++)
+            var cache = new CacheRequest { TreeScope = TreeScope.Element, AutomationElementMode = AutomationElementMode.Full };
+            cache.Add(AutomationElement.NameProperty);
+            cache.Add(AutomationElement.BoundingRectangleProperty);
+            cache.Add(AutomationElement.IsOffscreenProperty);
+            cache.Add(AutomationElement.IsEnabledProperty);
+            cache.Add(AutomationElement.ControlTypeProperty);
+
+            AutomationElementCollection all;
+            using (cache.Activate())
+            {
+                all = root.FindAll(TreeScope.Descendants, condition);
+            }
+
+            var seenCenters = new HashSet<(int, int)>();
+            foreach (AutomationElement el in all)
             {
                 try
                 {
-                    var el = all[i];
-                    if (el.Current.IsOffscreen || !el.Current.IsEnabled) continue;
-                    Rect r = el.Current.BoundingRectangle;
-                    if (r.IsEmpty || r.Width < 10 || r.Height < 10 || double.IsInfinity(r.Left)) continue;
+                    var c = el.Cached;
+                    if (c.IsOffscreen || !c.IsEnabled) continue;
+                    Rect r = c.BoundingRectangle;
+                    if (r.IsEmpty || r.Width < 6 || r.Height < 6 || double.IsInfinity(r.Left)) continue;
+                    if (!winRect.IsEmpty && !winRect.IntersectsWith(r)) continue;
 
-                    badges.Add(new UiNumberBadge
+                    var center = new System.Drawing.Point((int)(r.Left + r.Width / 2), (int)(r.Top + r.Height / 2));
+                    if (!winRect.IsEmpty && !winRect.Contains(new System.Windows.Point(center.X, center.Y))) continue;
+                    // Nested link/heading pairs report the same box — keep one.
+                    if (!seenCenters.Add((center.X / 4, center.Y / 4))) continue;
+
+                    found.Add(new UiNumberBadge
                     {
-                        Number = num++,
-                        Name = el.Current.Name ?? "",
+                        Name = (c.Name ?? "").Trim(),
                         ScreenBounds = r,
-                        ClickCenter = new System.Drawing.Point((int)(r.Left + r.Width / 2), (int)(r.Top + r.Height / 2)),
+                        ClickCenter = center,
                         Element = el
                     });
                 }
@@ -762,9 +859,103 @@ public class NativeOsController
         }
         catch { }
 
-        ActiveNumberBadges = badges;
-        return badges;
+        return found
+            .OrderBy(b => Math.Round(b.ScreenBounds.Top / 12.0))
+            .ThenBy(b => b.ScreenBounds.Left)
+            .Take(maxItems)
+            .ToList();
     }
+
+    /// <summary>
+    /// Clicks the Nth visible link. With <paramref name="resultsOnly"/>, only "result-like" links count
+    /// (long titles, e.g. Google search results) so "open the first result" skips the nav bar.
+    /// </summary>
+    public string ClickLinkByIndex(int index, bool resultsOnly)
+    {
+        var links = ScanVisibleElements(linksOnly: true, maxItems: 300);
+        if (resultsOnly)
+        {
+            var results = links.Where(l => l.Name.Length >= 18 && l.ScreenBounds.Height >= 14).ToList();
+            if (results.Count > 0) links = results;
+        }
+        else
+        {
+            links = links.Where(l => l.Name.Length >= 2).ToList();
+        }
+
+        if (links.Count == 0) return "No links found on screen";
+        if (index < 1 || index > links.Count) return $"Only {links.Count} links on screen";
+
+        var target = links[index - 1];
+        ClickElement(target);
+        return $"Opened link #{index}: \"{Shorten(target.Name, 50)}\"";
+    }
+
+    public bool TryClickLinkByText(string spokenText, out string summary)
+    {
+        summary = "";
+        string needle = NormalizeText(spokenText);
+        if (needle.Length < 2) return false;
+        var links = ScanVisibleElements(linksOnly: true, maxItems: 300);
+        var match = BestNameMatch(links, needle);
+        if (match == null) return false;
+        ClickElement(match);
+        summary = $"Clicked link \"{Shorten(match.Name, 50)}\"";
+        return true;
+    }
+
+    private static UiNumberBadge? BestNameMatch(List<UiNumberBadge> elements, string needle)
+    {
+        UiNumberBadge? best = null;
+        double bestScore = 0;
+        foreach (var e in elements)
+        {
+            string name = NormalizeText(e.Name);
+            if (name.Length == 0) continue;
+            double score;
+            if (name == needle) score = 1.0;
+            else if (name.StartsWith(needle + " ") || name.StartsWith(needle)) score = 0.9;
+            else if (name.Contains(needle)) score = 0.8;
+            else
+            {
+                // Tolerate small mishearings ("dawnload" vs "download"), word by word.
+                var nWords = needle.Split(' ');
+                int hits = nWords.Count(w => w.Length >= 3 && name.Split(' ').Any(x => Similarity(x, w) >= 0.8));
+                score = nWords.Length == 0 ? 0 : 0.7 * hits / nWords.Length;
+            }
+            if (score > bestScore) { bestScore = score; best = e; }
+        }
+        return bestScore >= 0.55 ? best : null;
+    }
+
+    private void ClickElement(UiNumberBadge target)
+    {
+        EnsureExternalWindowFocused();
+        SmoothMoveCursor(target.ClickCenter.X, target.ClickCenter.Y);
+        Thread.Sleep(30);
+        PerformMouseClick("left", false);
+    }
+
+    /// <summary>Normalized Levenshtein similarity in [0..1].</summary>
+    public static double Similarity(string a, string b)
+    {
+        if (a == b) return 1.0;
+        if (a.Length == 0 || b.Length == 0) return 0.0;
+        var d = new int[a.Length + 1, b.Length + 1];
+        for (int i = 0; i <= a.Length; i++) d[i, 0] = i;
+        for (int j = 0; j <= b.Length; j++) d[0, j] = j;
+        for (int i = 1; i <= a.Length; i++)
+        {
+            for (int j = 1; j <= b.Length; j++)
+            {
+                int cost = a[i - 1] == b[j - 1] ? 0 : 1;
+                d[i, j] = Math.Min(Math.Min(d[i - 1, j] + 1, d[i, j - 1] + 1), d[i - 1, j - 1] + cost);
+            }
+        }
+        return 1.0 - (double)d[a.Length, b.Length] / Math.Max(a.Length, b.Length);
+    }
+
+    private static string Shorten(string s, int max) => s.Length <= max ? s : s[..max] + "…";
 
     public bool ClickBadgeNumber(int number, out string summary)
     {
@@ -775,9 +966,7 @@ public class NativeOsController
             return false;
         }
 
-        SmoothMoveCursor(badge.ClickCenter.X, badge.ClickCenter.Y);
-        Thread.Sleep(25);
-        PerformMouseClick("left", false);
+        ClickElement(badge);
         string label = string.IsNullOrWhiteSpace(badge.Name) ? $"element #{number}" : $"\"{badge.Name}\" (#{number})";
         summary = $"Clicked {label}";
         return true;
@@ -789,16 +978,12 @@ public class NativeOsController
         string needle = NormalizeText(spokenTarget);
         if (string.IsNullOrWhiteSpace(needle)) return false;
 
-        var elements = ScanClickableElements();
-        var match = elements.FirstOrDefault(e => NormalizeText(e.Name) == needle)
-                 ?? elements.FirstOrDefault(e => !string.IsNullOrWhiteSpace(e.Name) && NormalizeText(e.Name).Contains(needle));
-
+        var elements = ScanVisibleElements(linksOnly: false, maxItems: 400);
+        var match = BestNameMatch(elements, needle);
         if (match == null) return false;
 
-        SmoothMoveCursor(match.ClickCenter.X, match.ClickCenter.Y);
-        Thread.Sleep(25);
-        PerformMouseClick("left", false);
-        summary = $"Clicked \"{match.Name}\"";
+        ClickElement(match);
+        summary = $"Clicked \"{Shorten(match.Name, 50)}\"";
         return true;
     }
 
@@ -928,9 +1113,25 @@ public class NativeOsController
         if (string.IsNullOrEmpty(text)) return;
         EnsureExternalWindowFocused();
 
-        var inputs = new List<INPUT>(text.Length * 2);
+        // Use the target window's keyboard layout so punctuation is sent as the real key the user's
+        // layout uses (e.g. Shift+1 for '!' on US, Shift+1/Shift+' on Slovenian). Web editors such as
+        // Google Docs ignore some VK_PACKET (Unicode) punctuation, which is why '!' and '?' went missing.
+        IntPtr target = GetForegroundWindow();
+        uint tid = GetWindowThreadProcessId(target, out _);
+        IntPtr hkl = GetKeyboardLayout(tid);
+
+        var inputs = new List<INPUT>(text.Length * 4);
         foreach (char ch in text)
         {
+            if (ch == '\n')
+            {
+                AddVk(inputs, 0x0D, hkl, false);
+                AddVk(inputs, 0x0D, hkl, true);
+                continue;
+            }
+
+            if (IsPunctuationOrDigit(ch) && TryAddLayoutKey(inputs, ch, hkl)) continue;
+
             inputs.Add(new INPUT
             {
                 type = INPUT_KEYBOARD,
@@ -952,6 +1153,184 @@ public class NativeOsController
             Thread.Sleep(20);
             TapVirtualKey(0x0D);
         }
+    }
+
+    private static bool IsPunctuationOrDigit(char ch) =>
+        ch < 128 && (char.IsDigit(ch) || char.IsPunctuation(ch) || char.IsSymbol(ch));
+
+    /// <summary>Adds a real key stroke for <paramref name="ch"/> if the layout has it with at most Shift.</summary>
+    private static bool TryAddLayoutKey(List<INPUT> inputs, char ch, IntPtr hkl)
+    {
+        short scan = VkKeyScanEx(ch, hkl);
+        if (scan == -1) return false;
+        byte vk = (byte)(scan & 0xFF);
+        int mods = (scan >> 8) & 0xFF;
+        if (vk == 0 || (mods & ~1) != 0) return false; // needs Ctrl/Alt (AltGr) → use Unicode instead
+
+        bool shift = (mods & 1) != 0;
+        if (shift) AddVk(inputs, 0x10, hkl, false);
+        AddVk(inputs, vk, hkl, false);
+        AddVk(inputs, vk, hkl, true);
+        if (shift) AddVk(inputs, 0x10, hkl, true);
+        return true;
+    }
+
+    private static void AddVk(List<INPUT> inputs, ushort vk, IntPtr hkl, bool up)
+    {
+        inputs.Add(new INPUT
+        {
+            type = INPUT_KEYBOARD,
+            U = new InputUnion
+            {
+                ki = new KEYBDINPUT
+                {
+                    wVk = vk,
+                    wScan = (ushort)MapVirtualKeyEx(vk, 0, hkl),
+                    dwFlags = up ? KEYEVENTF_KEYUP : 0
+                }
+            }
+        });
+    }
+
+    /// <summary>Closes the app the user is working in (Alt+F4), never the desktop or taskbar.</summary>
+    public string CloseActiveApp()
+    {
+        IntPtr hWnd = _lastExternalForegroundHwnd != IntPtr.Zero ? _lastExternalForegroundHwnd : GetForegroundWindow();
+        if (hWnd == IntPtr.Zero) return "No active app to close";
+
+        string cls = ReadClassName(hWnd);
+        if (cls is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd")
+            return "Nothing to close (desktop is active)";
+
+        string title = ReadWindowTitle(hWnd);
+        string proc = ReadProcessName(hWnd);
+        if (IsIconic(hWnd)) ShowWindow(hWnd, SW_RESTORE);
+        SetForegroundWindow(hWnd);
+        Thread.Sleep(60);
+
+        if (GetForegroundWindow() == hWnd)
+        {
+            KeyChord(0x12, 0x73); // Alt+F4 — lets the app ask "save changes?" like a normal close
+        }
+        else
+        {
+            PostMessage(hWnd, WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+        }
+        _lastExternalForegroundHwnd = IntPtr.Zero;
+        return $"Closed {(string.IsNullOrWhiteSpace(title) ? proc : title)}";
+    }
+
+    /// <summary>Closes a named app's window ("close chrome", "zapri word").</summary>
+    public string CloseAppByName(string query)
+    {
+        IntPtr hWnd = FindWindowByTitleOrProcess(query);
+        if (hWnd == IntPtr.Zero)
+        {
+            var app = FindBestMatchingApp(query, allowSoundAlike: true);
+            if (app != null) hWnd = FindWindowByTitleOrProcess(app.Name);
+        }
+        if (hWnd == IntPtr.Zero) return $"No open window matches \"{query}\"";
+
+        string title = ReadWindowTitle(hWnd);
+        PostMessage(hWnd, WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+        return $"Closed {title}";
+    }
+
+    public string CloseTabs(int count)
+    {
+        EnsureExternalWindowFocused();
+        count = Math.Clamp(count, 1, 30);
+        for (int i = 0; i < count; i++)
+        {
+            KeyChord(0x11, 0x57); // Ctrl+W
+            Thread.Sleep(90);
+        }
+        return count == 1 ? "Closed tab" : $"Closed {count} tabs";
+    }
+
+    public string CloseAllTabs()
+    {
+        EnsureExternalWindowFocused();
+        KeyChord3(0x11, 0x10, 0x57); // Ctrl+Shift+W closes the whole browser window (all its tabs)
+        return "Closed all tabs in this window";
+    }
+
+    /// <summary>Moves the pointer to a named screen spot: center, top, bottom-left, ...</summary>
+    public string MoveMouseToNamedPosition(string where)
+    {
+        var scr = System.Windows.Forms.Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1920, 1040);
+        double fx = 0.5, fy = 0.5;
+        if (where.Contains("left")) fx = 0.12;
+        if (where.Contains("right")) fx = 0.88;
+        if (where.Contains("top")) fy = 0.12;
+        if (where.Contains("bottom")) fy = 0.88;
+        int x = scr.Left + (int)(scr.Width * fx);
+        int y = scr.Top + (int)(scr.Height * fy);
+        SmoothMoveCursor(x, y, steps: 14);
+        return $"Moved cursor to {where}";
+    }
+
+    public string MoveMouseSmooth(int dx, int dy)
+    {
+        GetCursorPos(out POINT cur);
+        var scr = System.Windows.Forms.SystemInformation.VirtualScreen;
+        int nx = Math.Clamp(cur.X + dx, scr.Left, scr.Right - 1);
+        int ny = Math.Clamp(cur.Y + dy, scr.Top, scr.Bottom - 1);
+        SmoothMoveCursor(nx, ny, steps: 12);
+        return $"Moved cursor ({nx}, {ny})";
+    }
+
+    /// <summary>
+    /// "Take a photo": opens the Windows Camera app and presses its shutter (Space) once the camera
+    /// is up. If Camera is already in front, just takes the shot.
+    /// </summary>
+    public string TakeCameraPhoto()
+    {
+        IntPtr fg = GetForegroundWindow();
+        if (IsCameraWindow(fg))
+        {
+            TapVirtualKey(0x20);
+            return "Took a photo (saved to Pictures\\Camera Roll)";
+        }
+
+        try
+        {
+            Process.Start(new ProcessStartInfo("microsoft.windows.camera:") { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            return $"Could not open Camera: {ex.Message}";
+        }
+
+        Task.Run(() =>
+        {
+            // Wait for the Camera window, then give the sensor time to start before pressing the shutter.
+            for (int i = 0; i < 40; i++)
+            {
+                Thread.Sleep(150);
+                IntPtr w = GetForegroundWindow();
+                if (IsCameraWindow(w))
+                {
+                    Thread.Sleep(1800);
+                    if (IsCameraWindow(GetForegroundWindow())) TapVirtualKey(0x20);
+                    return;
+                }
+            }
+        });
+        return "Opening Camera and taking a photo (saved to Pictures\\Camera Roll)";
+    }
+
+    private static bool IsCameraWindow(IntPtr hWnd)
+    {
+        if (hWnd == IntPtr.Zero) return false;
+        string proc = ReadProcessName(hWnd);
+        string title = ReadWindowTitle(hWnd);
+        if (proc.Equals("WindowsCamera", StringComparison.OrdinalIgnoreCase)) return true;
+        // Packaged apps are hosted by ApplicationFrameHost; match the localized window title.
+        return proc.Equals("ApplicationFrameHost", StringComparison.OrdinalIgnoreCase) &&
+               (title.Equals("Camera", StringComparison.OrdinalIgnoreCase) ||
+                title.Equals("Kamera", StringComparison.OrdinalIgnoreCase) ||
+                title.Equals("Fotoaparat", StringComparison.OrdinalIgnoreCase));
     }
 
     public bool ScratchLastDictation(out int erasedChars)
@@ -1043,11 +1422,29 @@ public class NativeOsController
             case "new_tab": KeyChord(CTRL, 0x54); return "Opened new tab";
             case "close_tab": KeyChord(CTRL, 0x57); return "Closed tab";
             case "next_tab": KeyChord(CTRL, 0x09); return "Next tab";
+            case "previous_tab": KeyChord3(CTRL, SHIFT, 0x09); return "Previous tab";
+            case "reopen_tab": KeyChord3(CTRL, SHIFT, 0x54); return "Reopened closed tab";
+            case "go_back": KeyChord(ALT, 0x25); return "Went back";
+            case "go_forward": KeyChord(ALT, 0x27); return "Went forward";
+            case "address_bar": KeyChord(CTRL, 0x4C); return "Focused address bar";
+            case "zoom_in": KeyChord(CTRL, 0xBB); return "Zoomed in";
+            case "zoom_out": KeyChord(CTRL, 0xBD); return "Zoomed out";
+            case "page_down": TapVirtualKey(0x22); return "Page down";
+            case "page_up": TapVirtualKey(0x21); return "Page up";
+            case "go_top": KeyChord(CTRL, 0x24); return "Went to top";
+            case "go_bottom": KeyChord(CTRL, 0x23); return "Went to bottom";
+            case "new_window": KeyChord(CTRL, 0x4E); return "Opened new window";
+            case "print": KeyChord(CTRL, 0x50); return "Opened print";
+            case "bold": KeyChord(CTRL, 0x42); return "Bold";
+            case "italic": KeyChord(CTRL, 0x49); return "Italic";
+            case "underline": KeyChord(CTRL, 0x55); return "Underline";
+            case "space": TapVirtualKey(0x20); return "Pressed Space";
             case "refresh": TapVirtualKey(0x74); return "Refreshed";
             case "enter": TapVirtualKey(0x0D); return "Pressed Enter";
             case "escape": TapVirtualKey(0x1B); return "Pressed Escape";
             case "tab": TapVirtualKey(0x09); return "Pressed Tab";
             case "backspace": TapVirtualKey(0x08); return "Backspace";
+            case "delete_word": KeyChord(CTRL, 0x08); return "Deleted word";
             case "delete": TapVirtualKey(0x2E); return "Deleted";
             case "volume_up": TapVirtualKey(0xAF); TapVirtualKey(0xAF); TapVirtualKey(0xAF); return "Volume up";
             case "volume_down": TapVirtualKey(0xAE); TapVirtualKey(0xAE); TapVirtualKey(0xAE); return "Volume down";
@@ -1202,6 +1599,19 @@ public class NativeOsController
         keybd_event(vk, 0, 0, UIntPtr.Zero);
         Thread.Sleep(12);
         keybd_event(vk, 0, KEYEVENTF_KEYUP, UIntPtr.Zero);
+    }
+
+    private static void KeyChord3(byte mod1, byte mod2, byte key)
+    {
+        keybd_event(mod1, 0, 0, UIntPtr.Zero);
+        keybd_event(mod2, 0, 0, UIntPtr.Zero);
+        Thread.Sleep(12);
+        keybd_event(key, 0, 0, UIntPtr.Zero);
+        Thread.Sleep(12);
+        keybd_event(key, 0, KEYEVENTF_KEYUP, UIntPtr.Zero);
+        Thread.Sleep(12);
+        keybd_event(mod2, 0, KEYEVENTF_KEYUP, UIntPtr.Zero);
+        keybd_event(mod1, 0, KEYEVENTF_KEYUP, UIntPtr.Zero);
     }
 
     private static void KeyChord(byte mod, byte key)

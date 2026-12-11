@@ -1,12 +1,14 @@
 # Build & runtime caches
 node_modules/
-models/
+# Root AI model cache only (a bare "models/" also matched desktop/Models/ on Windows and hid AppConfig.cs)
+/models/
 data/tts_cache/
 data/multilingual_tts/
 data/tmp/
 data/voice_clips/
 data/config.json
 data/desktop_config.json
+data/assistant_schedule.json
 
 # .NET build artifacts
 desktop/bin/

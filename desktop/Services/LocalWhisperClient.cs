@@ -16,6 +16,21 @@ public class WhisperTranscribeResult
     public int LatencyMs { get; set; }
     public string Engine { get; set; } = "whisper-tiny";
     public bool Skipped { get; set; }
+    /// <summary>Transcript before noise rejection / hallucination cleanup.</summary>
+    public string RawText { get; set; } = "";
+    /// <summary>True when the worker judged the clip to be noise rather than speech.</summary>
+    public bool Rejected { get; set; }
+    public double? NoSpeechProb { get; set; }
+    public double? AvgLogprob { get; set; }
+    public double DurationSec { get; set; }
+}
+
+public class CandidateScores
+{
+    public string Transcript { get; set; } = "";
+    public double TranscriptScore { get; set; }
+    public System.Collections.Generic.List<(string Text, string Lang, double Score)> Ranked { get; } = new();
+    public int Ms { get; set; }
 }
 
 /// <summary>
@@ -57,9 +72,12 @@ public class LocalWhisperClient : IDisposable
         if (_workerProc != null && !_workerProc.HasExited) return;
 
         string workerScript = Path.Combine(_projectRoot, "src", "whisper-worker.js");
+        string nodeExe = ResolveNodeExecutable(_projectRoot)
+            ?? throw new InvalidOperationException(
+                "Node.js runtime not found. Please reinstall VoxPilot with the latest VoxPilot-Setup.exe.");
         var psi = new ProcessStartInfo
         {
-            FileName = "node",
+            FileName = nodeExe,
             Arguments = $"\"{workerScript}\"",
             WorkingDirectory = _projectRoot,
             UseShellExecute = false,
@@ -74,8 +92,59 @@ public class LocalWhisperClient : IDisposable
         _workerProc = Process.Start(psi);
         if (_workerProc == null) throw new InvalidOperationException("Could not start local Node ONNX Whisper worker.");
 
-        Task.Run(() => ReadStdoutLoopAsync(_workerProc));
+        var proc = _workerProc;
+        Task.Run(() => ReadStdoutLoopAsync(proc));
+        // stderr must be drained: ONNX Runtime / Node warnings otherwise fill the pipe buffer and the worker
+        // blocks mid-transcription (looks like "VoxPilot takes forever to respond").
+        Task.Run(async () =>
+        {
+            try
+            {
+                while (await proc.StandardError.ReadLineAsync() is string line)
+                {
+                    if (line.Length > 0) LastWorkerError = line.Length > 300 ? line[..300] : line;
+                }
+            }
+            catch { }
+        });
     }
+
+    /// <summary>
+    /// Finds node.exe: the runtime bundled by the installer first, then PATH, then the usual
+    /// Node.js install folders (PATH is often stale for apps started right after installing Node).
+    /// </summary>
+    internal static string? ResolveNodeExecutable(string projectRoot)
+    {
+        string bundled = Path.Combine(projectRoot, "runtime", "node", "node.exe");
+        if (File.Exists(bundled)) return bundled;
+
+        foreach (string dir in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries))
+        {
+            try
+            {
+                string candidate = Path.Combine(dir.Trim().Trim('"'), "node.exe");
+                if (File.Exists(candidate)) return candidate;
+            }
+            catch { }
+        }
+
+        string[] wellKnown =
+        {
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "nodejs", "node.exe"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "nodejs", "node.exe"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "nvm", "nodejs", "node.exe"),
+        };
+        foreach (string candidate in wellKnown)
+        {
+            if (File.Exists(candidate)) return candidate;
+        }
+        return null;
+    }
+
+    /// <summary>Last line the worker wrote to stderr (diagnostics only).</summary>
+    public string LastWorkerError { get; private set; } = "";
+
+    private readonly SemaphoreSlim _writeLock = new(1, 1);
 
     private async Task ReadStdoutLoopAsync(Process proc)
     {
@@ -147,7 +216,14 @@ public class LocalWhisperClient : IDisposable
         }, TimeSpan.FromMinutes(3));
     }
 
-    public async Task<WhisperTranscribeResult> TranscribePcm16kAsync(byte[] pcm16Bytes, string modelId, string language, bool translateToEnglish, bool ecoMode)
+    public async Task<WhisperTranscribeResult> TranscribePcm16kAsync(
+        byte[] pcm16Bytes,
+        string modelId,
+        string language,
+        bool translateToEnglish,
+        bool ecoMode,
+        System.Collections.Generic.IReadOnlyList<string>? autoLanguages = null,
+        string fallbackLanguage = "en")
     {
         if (modelId == "windows-sapi")
         {
@@ -162,8 +238,16 @@ public class LocalWhisperClient : IDisposable
             modelId,
             language,
             translateToEnglish,
-            ecoMode
-        }, TimeSpan.FromSeconds(45));
+            ecoMode,
+            autoLanguages = autoLanguages ?? Array.Empty<string>(),
+            fallbackLanguage
+        }, TimeSpan.FromSeconds(60));
+
+        if (res.TryGetProperty("ok", out var okProp) && okProp.ValueKind == JsonValueKind.False)
+        {
+            string err = res.TryGetProperty("error", out var ep) ? (ep.GetString() ?? "") : "unknown error";
+            throw new InvalidOperationException($"Speech model error: {err}");
+        }
 
         return new WhisperTranscribeResult
         {
@@ -171,8 +255,44 @@ public class LocalWhisperClient : IDisposable
             DetectedLanguage = res.TryGetProperty("detectedLanguage", out var dl) ? (dl.GetString() ?? "en") : "en",
             LatencyMs = res.TryGetProperty("latencyMs", out var lp) && lp.TryGetInt32(out int ms) ? ms : 0,
             Engine = modelId,
-            Skipped = res.TryGetProperty("skipped", out var sk) && sk.ValueKind == JsonValueKind.True
+            Skipped = res.TryGetProperty("skipped", out var sk) && sk.ValueKind == JsonValueKind.True,
+            RawText = res.TryGetProperty("rawText", out var rt) && rt.ValueKind == JsonValueKind.String ? (rt.GetString() ?? "") : "",
+            Rejected = res.TryGetProperty("rejected", out var rj) && rj.ValueKind == JsonValueKind.True,
+            NoSpeechProb = res.TryGetProperty("noSpeechProb", out var ns) && ns.ValueKind == JsonValueKind.Number ? ns.GetDouble() : null,
+            AvgLogprob = res.TryGetProperty("avgLogprob", out var al) && al.ValueKind == JsonValueKind.Number ? al.GetDouble() : null,
+            DurationSec = res.TryGetProperty("durationSec", out var du) && du.ValueKind == JsonValueKind.Number ? du.GetDouble() : 0
         };
+    }
+
+    /// <summary>
+    /// Asks the worker how well each phrase fits the audio of the last transcribed clip
+    /// (average log-probability; the free transcript is scored the same way for reference).
+    /// </summary>
+    public async Task<CandidateScores?> ScoreCandidatesAsync(System.Collections.Generic.IReadOnlyList<(string Text, string Lang)> phrases)
+    {
+        if (phrases.Count == 0 || _workerProc == null || _workerProc.HasExited) return null;
+        var payload = new System.Collections.Generic.List<object>();
+        foreach (var (text, lang) in phrases) payload.Add(new { text, lang });
+        var res = await SendRequestAsync(new { cmd = "score_candidates", phrases = payload, top = 5 }, TimeSpan.FromSeconds(20));
+        if (!res.TryGetProperty("ok", out var ok) || ok.ValueKind != JsonValueKind.True) return null;
+
+        var result = new CandidateScores
+        {
+            Transcript = res.TryGetProperty("transcript", out var t) ? (t.GetString() ?? "") : "",
+            TranscriptScore = res.TryGetProperty("transcriptScore", out var ts) && ts.ValueKind == JsonValueKind.Number ? ts.GetDouble() : double.NegativeInfinity,
+            Ms = res.TryGetProperty("ms", out var ms) && ms.TryGetInt32(out int m) ? m : 0
+        };
+        if (res.TryGetProperty("scores", out var arr) && arr.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var e in arr.EnumerateArray())
+            {
+                result.Ranked.Add((
+                    e.TryGetProperty("text", out var et) ? (et.GetString() ?? "") : "",
+                    e.TryGetProperty("lang", out var el) ? (el.GetString() ?? "") : "",
+                    e.TryGetProperty("score", out var es) && es.ValueKind == JsonValueKind.Number ? es.GetDouble() : double.NegativeInfinity));
+            }
+        }
+        return result;
     }
 
     public async Task<(short[]? pcmSamples, int sampleRate, string? mp3FilePath)> SynthesizeHumanVoiceAsync(
@@ -279,8 +399,17 @@ public class LocalWhisperClient : IDisposable
         _pending[id] = tcs;
 
         string jsonLine = JsonSerializer.Serialize(dict);
-        await _workerProc!.StandardInput.WriteLineAsync(jsonLine);
-        await _workerProc.StandardInput.FlushAsync();
+        // Transcription and talkback requests come from different threads; interleaved writes corrupt the JSON lines.
+        await _writeLock.WaitAsync();
+        try
+        {
+            await _workerProc!.StandardInput.WriteLineAsync(jsonLine);
+            await _workerProc.StandardInput.FlushAsync();
+        }
+        finally
+        {
+            _writeLock.Release();
+        }
 
         using var cts = new CancellationTokenSource(timeout);
         await using var reg = cts.Token.Register(() =>

@@ -25,10 +25,7 @@ public static class InstallerEngine
         await Task.Run(() =>
         {
             onProgress?.Invoke("Stopping any running VoxPilot instance...", 8);
-            foreach (var p in Process.GetProcessesByName("VoxPilot"))
-            {
-                try { p.Kill(); p.WaitForExit(2000); } catch { }
-            }
+            StopRunningInstances(installDir);
 
             Directory.CreateDirectory(installDir);
 
@@ -61,35 +58,12 @@ public static class InstallerEngine
                 try { File.Delete(tmpZip); } catch { }
             }
 
-            // Link or install local AI runtime + pre-cached Kokoro & Whisper models
-            onProgress?.Invoke("Configuring local Whisper AI & Kokoro-82M human voices...", 58);
-            string hintFile = Path.Combine(installDir, "source_cache_hint.txt");
-            string? sourceRoot = File.Exists(hintFile) ? File.ReadAllText(hintFile).Trim() : null;
+            // Older builds shipped a pointer to the developer's source folder; it is no longer used.
+            try { File.Delete(Path.Combine(installDir, "source_cache_hint.txt")); } catch { }
 
-            string targetNodeModules = Path.Combine(installDir, "node_modules");
-            string targetModels = Path.Combine(installDir, "models");
-
-            if (!string.IsNullOrWhiteSpace(sourceRoot) && Directory.Exists(sourceRoot))
-            {
-                string srcNodeModules = Path.Combine(sourceRoot, "node_modules");
-                string srcModels = Path.Combine(sourceRoot, "models");
-
-                if (Directory.Exists(srcNodeModules) && !Directory.Exists(targetNodeModules))
-                {
-                    CreateDirectoryJunction(targetNodeModules, srcNodeModules);
-                }
-                if (Directory.Exists(srcModels) && !Directory.Exists(targetModels))
-                {
-                    CreateDirectoryJunction(targetModels, srcModels);
-                }
-            }
-
-            // Portable fallback for brand-new machines without source cache
-            if (!Directory.Exists(targetNodeModules))
-            {
-                onProgress?.Invoke("Installing ONNX & Kokoro neural runtime...", 72);
-                RunHiddenCmd(installDir, "npm.cmd install --omit=dev --no-audit --no-fund");
-            }
+            // Install the speech runtime (Whisper / Kokoro / ONNX) with the Node.js bundled in the payload,
+            // so the PC does not need Node.js installed.
+            EnsureSpeechRuntime(installDir, onProgress);
 
             onProgress?.Invoke("Registering Windows app, icons & shortcuts...", 86);
             string appExe = Path.Combine(installDir, "app", "VoxPilot.exe");
@@ -111,7 +85,7 @@ public static class InstallerEngine
             using (var uninstallKey = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\VoxPilot"))
             {
                 uninstallKey?.SetValue("DisplayName", "VoxPilot Voice OS");
-                uninstallKey?.SetValue("DisplayVersion", "2.5.0");
+                uninstallKey?.SetValue("DisplayVersion", "3.3.0");
                 uninstallKey?.SetValue("Publisher", "VoxPilot");
                 uninstallKey?.SetValue("DisplayIcon", icoPath);
                 uninstallKey?.SetValue("InstallLocation", installDir);
@@ -165,10 +139,7 @@ public static class InstallerEngine
     {
         await Task.Run(() =>
         {
-            foreach (var p in Process.GetProcessesByName("VoxPilot"))
-            {
-                try { p.Kill(); p.WaitForExit(2000); } catch { }
-            }
+            StopRunningInstances(DefaultInstallDir);
 
             try
             {
@@ -200,9 +171,132 @@ public static class InstallerEngine
         });
     }
 
-    private static void CreateDirectoryJunction(string linkPath, string targetPath)
+    /// <summary>
+    /// Stops VoxPilot and any node.exe running from the install folder (the speech worker),
+    /// otherwise the bundled node.exe is locked and cannot be overwritten on upgrade.
+    /// </summary>
+    private static void StopRunningInstances(string installDir)
     {
-        RunHiddenCmd(Path.GetTempPath(), $"mklink /J \"{linkPath}\" \"{targetPath}\"");
+        foreach (var p in Process.GetProcessesByName("VoxPilot"))
+        {
+            try { p.Kill(entireProcessTree: true); p.WaitForExit(3000); } catch { }
+        }
+        string prefix = Path.GetFullPath(installDir).TrimEnd('\\') + "\\";
+        foreach (var p in Process.GetProcessesByName("node"))
+        {
+            try
+            {
+                string? exe = p.MainModule?.FileName;
+                if (exe != null && exe.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                {
+                    p.Kill();
+                    p.WaitForExit(3000);
+                }
+            }
+            catch { }
+        }
+    }
+
+    private static readonly string[] RuntimeMarkers =
+    {
+        @"node_modules\@huggingface\transformers\package.json",
+        @"node_modules\kokoro-js\package.json",
+        @"node_modules\msedge-tts\package.json",
+        @"node_modules\onnxruntime-node\bin\napi-v3\win32\x64",
+    };
+
+    private static bool IsSpeechRuntimeReady(string installDir)
+    {
+        foreach (var marker in RuntimeMarkers)
+        {
+            string p = Path.Combine(installDir, marker);
+            if (!File.Exists(p) && !Directory.Exists(p)) return false;
+        }
+        return true;
+    }
+
+    private static void EnsureSpeechRuntime(string installDir, Action<string, int>? onProgress)
+    {
+        string nodeDir = Path.Combine(installDir, "runtime", "node");
+        string nodeExe = Path.Combine(nodeDir, "node.exe");
+        string npmCli = Path.Combine(nodeDir, "node_modules", "npm", "bin", "npm-cli.js");
+        if (!File.Exists(nodeExe) || !File.Exists(npmCli))
+            throw new InvalidOperationException("The installer is incomplete: the bundled Node.js runtime is missing. Please download VoxPilot-Setup.exe again.");
+
+        if (IsSpeechRuntimeReady(installDir))
+        {
+            onProgress?.Invoke("Speech runtime already installed.", 80);
+            return;
+        }
+
+        // A leftover link from an older install (pointing at a folder that no longer exists) must be
+        // removed as a link only; never let npm delete through it.
+        string nodeModules = Path.Combine(installDir, "node_modules");
+        var nmInfo = new DirectoryInfo(nodeModules);
+        if (nmInfo.Exists && nmInfo.Attributes.HasFlag(FileAttributes.ReparsePoint))
+        {
+            try { nmInfo.Delete(); } catch { }
+        }
+
+        onProgress?.Invoke("Downloading the speech runtime (needs internet, takes a few minutes)...", 60);
+
+        var psi = new ProcessStartInfo
+        {
+            FileName = nodeExe,
+            WorkingDirectory = installDir,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        psi.ArgumentList.Add(npmCli);
+        psi.ArgumentList.Add("ci");
+        psi.ArgumentList.Add("--omit=dev");
+        // Dependencies need no install scripts on Windows x64 (ONNX Runtime and sharp ship prebuilt binaries);
+        // skipping them avoids msedge-tts' "npx only-allow pnpm" and any native build attempts.
+        psi.ArgumentList.Add("--ignore-scripts");
+        psi.ArgumentList.Add("--no-audit");
+        psi.ArgumentList.Add("--no-fund");
+        psi.ArgumentList.Add("--loglevel=error");
+        psi.Environment["PATH"] = nodeDir + ";" + (Environment.GetEnvironmentVariable("PATH") ?? "");
+        psi.Environment["npm_config_update_notifier"] = "false";
+
+        var errorTail = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        void Keep(string? line)
+        {
+            if (string.IsNullOrWhiteSpace(line)) return;
+            errorTail.Enqueue(line.Trim());
+            while (errorTail.Count > 6) errorTail.TryDequeue(out _);
+        }
+
+        using var proc = Process.Start(psi) ?? throw new InvalidOperationException("Could not start the bundled Node.js runtime.");
+        proc.OutputDataReceived += (_, e) => Keep(e.Data);
+        proc.ErrorDataReceived += (_, e) => Keep(e.Data);
+        proc.BeginOutputReadLine();
+        proc.BeginErrorReadLine();
+
+        var sw = Stopwatch.StartNew();
+        var limit = TimeSpan.FromMinutes(20);
+        while (!proc.WaitForExit(1000))
+        {
+            if (sw.Elapsed > limit)
+            {
+                try { proc.Kill(entireProcessTree: true); } catch { }
+                throw new InvalidOperationException("Downloading the speech runtime timed out. Check your internet connection and click Retry.");
+            }
+            // Creep from 60% towards 84% while npm works.
+            int pct = 60 + (int)(24 * (1 - Math.Exp(-sw.Elapsed.TotalSeconds / 90)));
+            onProgress?.Invoke($"Downloading the speech runtime... {(int)sw.Elapsed.TotalMinutes}:{sw.Elapsed.Seconds:00}", pct);
+        }
+        proc.WaitForExit();
+
+        if (proc.ExitCode != 0 || !IsSpeechRuntimeReady(installDir))
+        {
+            string detail = string.Join(" ", errorTail);
+            if (detail.Length > 400) detail = detail[^400..];
+            throw new InvalidOperationException(
+                $"Could not install the speech runtime (npm exit code {proc.ExitCode}). Check your internet connection and click Retry. {detail}".Trim());
+        }
     }
 
     private static void RunHiddenCmd(string workDir, string command)
