@@ -85,7 +85,7 @@ public static class InstallerEngine
             using (var uninstallKey = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\VoxPilot"))
             {
                 uninstallKey?.SetValue("DisplayName", "VoxPilot Voice OS");
-                uninstallKey?.SetValue("DisplayVersion", "3.2.1");
+                uninstallKey?.SetValue("DisplayVersion", "3.3.0");
                 uninstallKey?.SetValue("Publisher", "VoxPilot");
                 uninstallKey?.SetValue("DisplayIcon", icoPath);
                 uninstallKey?.SetValue("InstallLocation", installDir);
