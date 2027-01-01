@@ -4,10 +4,10 @@
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
         Title="VoxPilot Studio"
         Icon="pack://application:,,,/Assets/voxpilot.ico"
-        Width="1120"
-        Height="730"
-        MinWidth="940"
-        MinHeight="610"
+        Width="980"
+        Height="560"
+        MinWidth="760"
+        MinHeight="440"
         WindowStartupLocation="CenterScreen"
         WindowStyle="None"
         Background="#080D16">
@@ -412,7 +412,7 @@
             <!-- BODY: LEFT GLASS RAIL + ANIMATED STAGE -->
             <Grid Grid.Row="1">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="242" />
+                    <ColumnDefinition Width="248" />
                     <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
 
@@ -474,14 +474,23 @@
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <TextBox x:Name="TxtAppSearch" Grid.Column="0" TextChanged="TxtAppSearch_TextChanged" />
+                            <Grid Grid.Column="0">
+                                <TextBox x:Name="TxtAppSearch" TextChanged="TxtAppSearch_TextChanged" ToolTip="Search installed apps" />
+                                <TextBlock x:Name="TxtAppSearchHint"
+                                           Text="Search apps"
+                                           Margin="14,0,0,0"
+                                           VerticalAlignment="Center"
+                                           Foreground="#94A3B8"
+                                           IsHitTestVisible="False" />
+                            </Grid>
                             <TextBlock x:Name="LblAppCount" Grid.Column="1" VerticalAlignment="Center" Foreground="#38BDF8" FontWeight="SemiBold" Margin="14,0" />
-                            <Button Grid.Column="2" Style="{StaticResource SecondaryBtn}" Content="↻ Rescan Installed Apps" Click="BtnRescanApps_Click" />
+                            <Button Grid.Column="2" Style="{StaticResource PrimaryBtn}" Content="Rescan Installed Apps" Click="BtnRescanApps_Click" />
                         </Grid>
 
                         <Border Grid.Row="2" Background="#16FFFFFF" BorderBrush="#2AFFFFFF" BorderThickness="1" CornerRadius="14" Padding="10">
                             <ListBox x:Name="LstApps"
                                      Background="Transparent"
+                                     Foreground="#F8FAFC"
                                      BorderThickness="0"
                                      ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                                 <ListBox.ItemContainerStyle>
@@ -506,8 +515,8 @@
                                                 <Image Grid.Column="0" Source="{Binding IconImage}" Width="26" Height="26" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality" />
 
                                                 <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="8,0,12,0">
-                                                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                                                    <TextBlock Text="{Binding LaunchKind}" FontSize="11" Opacity="0.62" />
+                                                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Foreground="#F8FAFC" TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock Text="{Binding LaunchKind}" FontSize="11" Foreground="#CBD5E1" Opacity="0.9" />
                                                 </StackPanel>
 
                                                 <TextBox Grid.Column="2"
@@ -529,7 +538,7 @@
                     <!-- PANEL 1: REAL HUMAN TALKBACK VOICES -->
                     <Grid x:Name="PanelVoices" Visibility="Collapsed">
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="335" />
+                            <ColumnDefinition Width="310" />
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
 
@@ -541,12 +550,14 @@
                                         <TextBlock Text="Human Voices" FontSize="17" FontWeight="Bold" />
                                         <TextBlock Text="24 kHz Kokoro-82M Neural Studio" FontSize="11.5" Foreground="#34D399" />
                                     </StackPanel>
-                                    <Button DockPanel.Dock="Right" Style="{StaticResource PrimaryBtn}" Content="+ Custom" Padding="11,6" VerticalAlignment="Center" Click="BtnNewVoice_Click" />
+                                    <Button DockPanel.Dock="Right" Style="{StaticResource PrimaryBtn}" Content="+ New" Padding="11,6" VerticalAlignment="Center" Click="BtnNewVoice_Click" />
                                 </DockPanel>
 
                                 <ListBox x:Name="LstVoices"
                                          Background="Transparent"
+                                         Foreground="#F8FAFC"
                                          BorderThickness="0"
+                                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                                          SelectionChanged="LstVoices_SelectionChanged">
                                     <ListBox.ItemContainerStyle>
                                         <Style TargetType="ListBoxItem">
@@ -558,7 +569,7 @@
                                         <DataTemplate>
                                             <Border Background="#240F172A" BorderBrush="#33FFFFFF" BorderThickness="1" CornerRadius="10" Padding="12,9">
                                                 <StackPanel>
-                                                    <TextBlock Text="{Binding Name}" FontWeight="Bold" />
+                                                    <TextBlock Text="{Binding Name}" FontWeight="Bold" Foreground="#F8FAFC" />
                                                     <TextBlock Text="{Binding Subtitle}" FontSize="11" Foreground="#38BDF8" Margin="0,2,0,0" />
                                                 </StackPanel>
                                             </Border>
@@ -572,28 +583,21 @@
                         <Border Grid.Column="1" Background="#16FFFFFF" BorderBrush="#2AFFFFFF" BorderThickness="1" CornerRadius="14" Padding="20">
                             <ScrollViewer VerticalScrollBarVisibility="Auto">
                                 <StackPanel>
-                                    <TextBlock Text="Lifelike Human Talkback Studio" FontSize="18" FontWeight="Bold" Margin="0,0,0,4" />
+                                    <TextBlock Text="Lifelike Human Talkback Studio" FontSize="18" FontWeight="Bold" Margin="0,0,0,4" TextWrapping="Wrap" />
                                     <TextBlock Text="Powered locally by Kokoro-82M neural speech—natural breath, warmth, and human intonation without robotic TTS artifacts."
                                                Opacity="0.74" FontSize="12.5" Margin="0,0,0,14" TextWrapping="Wrap" />
 
                                     <CheckBox x:Name="ChkTalkbackMaster"
                                               Style="{StaticResource PillToggleSwitch}"
-                                              Content="Speak back naturally on commands &amp; wake/standby"
+                                              Content="Speak back on commands"
                                               Margin="0,0,0,16"
                                               Checked="ChkTalkbackMaster_Changed"
                                               Unchecked="ChkTalkbackMaster_Changed" />
 
-                                    <Grid Margin="0,0,0,12">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="*" />
-                                        </Grid.ColumnDefinitions>
-                                        <StackPanel Grid.Column="0" Margin="0,0,8,0">
+                                    <StackPanel Margin="0,0,0,12">
                                             <TextBlock Text="Voice Persona Name" FontSize="12" Opacity="0.75" Margin="0,0,0,5" />
-                                            <TextBox x:Name="TxtVoiceName" />
-                                        </StackPanel>
-                                        <StackPanel Grid.Column="1" Margin="8,0,0,0">
-                                            <TextBlock Text="Base Real-Human Speaker" FontSize="12" Opacity="0.75" Margin="0,0,0,5" />
+                                            <TextBox x:Name="TxtVoiceName" Margin="0,0,0,10" />
+                                            <TextBlock Text="Speaker" FontSize="12" Opacity="0.75" Margin="0,0,0,5" />
                                             <ComboBox x:Name="CmbKokoroSpeaker" Height="34">
                                                 <ComboBoxItem Content="Heart — Warm &amp; Expressive Woman (US)" Tag="af_heart" />
                                                 <ComboBoxItem Content="Michael — Friendly Grounded Man (US)" Tag="am_michael" />
@@ -608,8 +612,7 @@
                                                 <ComboBoxItem Content="George — Warm Gentleman (British)" Tag="bm_george" />
                                                 <ComboBoxItem Content="Daniel — Crisp Studio Man (British)" Tag="bm_daniel" />
                                             </ComboBox>
-                                        </StackPanel>
-                                    </Grid>
+                                    </StackPanel>
 
                                     <Grid Margin="0,0,0,12">
                                         <Grid.ColumnDefinitions>
@@ -617,7 +620,7 @@
                                             <ColumnDefinition Width="*" />
                                         </Grid.ColumnDefinitions>
                                         <StackPanel Grid.Column="0" Margin="0,0,10,0">
-                                            <TextBlock x:Name="LblSpeed" Text="Natural Speaking Pace: 1.03x" FontSize="12" Foreground="#38BDF8" />
+                                            <TextBlock x:Name="LblSpeed" Text="Pace: 1.03x" FontSize="12" Foreground="#38BDF8" TextWrapping="Wrap" />
                                             <Slider x:Name="SldSpeed" Minimum="0.75" Maximum="1.45" TickFrequency="0.03" IsSnapToTickEnabled="True" ValueChanged="VoiceSlider_Changed" />
                                         </StackPanel>
                                         <StackPanel Grid.Column="1" Margin="10,0,0,0">
@@ -632,11 +635,11 @@
                                             <ColumnDefinition Width="*" />
                                         </Grid.ColumnDefinitions>
                                         <StackPanel Grid.Column="0" Margin="0,0,10,0">
-                                            <TextBlock x:Name="LblBass" Text="Studio Warmth (Low EQ): 0.0 dB" FontSize="12" Opacity="0.82" />
+                                            <TextBlock x:Name="LblBass" Text="Warmth: 0.0 dB" FontSize="12" Opacity="0.82" TextWrapping="Wrap" />
                                             <Slider x:Name="SldBass" Minimum="-4" Maximum="8" TickFrequency="0.5" IsSnapToTickEnabled="True" ValueChanged="VoiceSlider_Changed" />
                                         </StackPanel>
                                         <StackPanel Grid.Column="1" Margin="10,0,0,0">
-                                            <TextBlock x:Name="LblPitch" Text="Fine Pitch Tune: 0.0 st (0 = Pure Human)" FontSize="12" Opacity="0.82" />
+                                            <TextBlock x:Name="LblPitch" Text="Pitch: 0.0 st" FontSize="12" Opacity="0.82" TextWrapping="Wrap" />
                                             <Slider x:Name="SldPitch" Minimum="-4" Maximum="4" TickFrequency="0.5" IsSnapToTickEnabled="True" ValueChanged="VoiceSlider_Changed" />
                                         </StackPanel>
                                     </Grid>
@@ -649,8 +652,8 @@
                                     <Border Background="#18000000" BorderBrush="#2CFFFFFF" BorderThickness="1" CornerRadius="11" Padding="13" Margin="0,0,0,14">
                                         <StackPanel>
                                             <DockPanel>
-                                                <TextBlock Text="Or Use Your Own Recorded Real Voice Clip" FontWeight="SemiBold" VerticalAlignment="Center" />
-                                                <Button x:Name="BtnRecClip" DockPanel.Dock="Right" Style="{StaticResource SecondaryBtn}" Content="● Record 3s Mic Clip" Click="BtnRecClip_Click" />
+                                                <TextBlock Text="Recorded voice clip" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                                <Button x:Name="BtnRecClip" DockPanel.Dock="Right" Style="{StaticResource SecondaryBtn}" Content="Record" Click="BtnRecClip_Click" />
                                             </DockPanel>
                                             <CheckBox x:Name="ChkUseClip" Style="{StaticResource PillToggleSwitch}" Content="Play recorded clip for confirmations" Margin="0,10,0,0" />
                                             <TextBlock x:Name="LblClipPath" Text="" FontSize="11" Opacity="0.6" Margin="0,4,0,0" TextTrimming="CharacterEllipsis" />
@@ -767,6 +770,7 @@
                         </Grid.ColumnDefinitions>
 
                         <Border Grid.Column="0" Background="#16FFFFFF" BorderBrush="#2AFFFFFF" BorderThickness="1" CornerRadius="14" Padding="20" Margin="0,0,14,0">
+                            <ScrollViewer VerticalScrollBarVisibility="Auto">
                             <StackPanel>
                                 <TextBlock Text="Audio Input &amp; Local AI Engine" FontSize="18" FontWeight="Bold" Margin="0,0,0,6" />
                                 <TextBlock Text="Choose your physical microphone input device, recognition model, and active UI/voice language."
@@ -777,42 +781,44 @@
 
                                 <TextBlock Text="Select Local Recognition Model" FontSize="12" Opacity="0.75" Margin="0,0,0,5" />
                                 <ComboBox x:Name="CmbModel" Height="36" Margin="0,0,0,14">
-                                    <ComboBoxItem Content="Whisper Tiny INT8 (~41 MB • Cached • Best for Low-End PCs)" Tag="whisper-tiny" />
-                                    <ComboBoxItem Content="Whisper Base INT8 (~77 MB • Recommended • ~2 s per command)" Tag="whisper-base" />
-                                    <ComboBoxItem Content="Whisper Small INT8 (~245 MB • More accurate, 4× slower on laptops)" Tag="whisper-small" />
-                                    <ComboBoxItem Content="Windows Offline SAPI (0 MB Download • Ultra-Light)" Tag="windows-sapi" />
+                                    <ComboBoxItem Content="Whisper Tiny INT8" Tag="whisper-tiny" />
+                                    <ComboBoxItem Content="Whisper Base INT8 (recommended)" Tag="whisper-base" />
+                                    <ComboBoxItem Content="Whisper Small INT8 (slower)" Tag="whisper-small" />
+                                    <ComboBoxItem Content="Windows Offline SAPI" Tag="windows-sapi" />
                                 </ComboBox>
 
-                                <TextBlock Text="Active Language (Morphs UI &amp; Human Talkback Voice!)" FontSize="12" Opacity="0.75" Margin="0,0,0,5" />
+                                <TextBlock Text="Active language" FontSize="12" Opacity="0.75" Margin="0,0,0,5" TextWrapping="Wrap" />
                                 <ComboBox x:Name="CmbLanguage" Height="36" Margin="0,0,0,14" SelectionChanged="CmbLanguage_SelectionChanged" />
 
-                                <TextBlock Text="Auto-detect chooses between (comma-separated codes, e.g. sl, en)" FontSize="12" Opacity="0.75" Margin="0,0,0,5" />
+                                <TextBlock Text="Auto-detect languages, e.g. sl, en" FontSize="12" Opacity="0.75" Margin="0,0,0,5" TextWrapping="Wrap" />
                                 <TextBox x:Name="TxtAutoLanguages" Height="32" Margin="0,0,0,14" VerticalContentAlignment="Center" Padding="8,0" LostFocus="TxtAutoLanguages_LostFocus" />
 
                                 <CheckBox x:Name="ChkTranslateEng"
                                           Style="{StaticResource PillToggleSwitch}"
-                                          Content="Translate foreign speech directly into English commands"
+                                          Content="Translate speech into English"
                                           Margin="0,0,0,18" />
 
                                 <Button Style="{StaticResource PrimaryBtn}" Content="Apply &amp; Load Selected Model" HorizontalAlignment="Left" Click="BtnApplyModel_Click" />
                                 <TextBlock x:Name="LblModelStatus" Text="" Foreground="#34D399" FontSize="12.5" Margin="0,12,0,0" TextWrapping="Wrap" />
                             </StackPanel>
+                            </ScrollViewer>
                         </Border>
 
                         <Border Grid.Column="1" Background="#16FFFFFF" BorderBrush="#2AFFFFFF" BorderThickness="1" CornerRadius="14" Padding="20">
+                            <ScrollViewer VerticalScrollBarVisibility="Auto">
                             <StackPanel>
-                                <TextBlock Text="Windows UI Blending &amp; Low-End PC Tuning" FontSize="18" FontWeight="Bold" Margin="0,0,0,14" />
+                                <TextBlock Text="Windows UI Blending &amp; Low-End PC Tuning" FontSize="18" FontWeight="Bold" Margin="0,0,0,14" TextWrapping="Wrap" />
 
                                 <CheckBox x:Name="ChkEcoMode"
                                           Style="{StaticResource PillToggleSwitch}"
-                                          Content="Eco / Low-End PC Mode (fewer CPU threads, slower recognition)"
+                                          Content="Eco mode (fewer CPU threads)"
                                           Margin="0,0,0,12"
                                           Checked="PerfOption_Changed"
                                           Unchecked="PerfOption_Changed" />
 
                                 <CheckBox x:Name="ChkReserveDock"
                                           Style="{StaticResource PillToggleSwitch}"
-                                          Content="Dock Top Bar (Maximized windows snap cleanly underneath)"
+                                          Content="Dock top bar"
                                           Margin="0,0,0,18"
                                           Checked="PerfOption_Changed"
                                           Unchecked="PerfOption_Changed" />
@@ -830,6 +836,7 @@
                                     </StackPanel>
                                 </Border>
                             </StackPanel>
+                            </ScrollViewer>
                         </Border>
                     </Grid>
                 </Grid>

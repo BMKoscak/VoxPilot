@@ -9,6 +9,8 @@ data/voice_clips/
 data/config.json
 data/desktop_config.json
 data/assistant_schedule.json
+data/eval/
+data/recognition-log.txt
 
 # .NET build artifacts
 desktop/bin/

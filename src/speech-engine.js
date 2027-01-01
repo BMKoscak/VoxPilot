@@ -269,7 +269,9 @@ export class LocalSpeechEngine extends EventEmitter {
         // soon as Whisper starts looping.
         const gc = asr.model.generation_config || {};
         const langToId = gc.lang_to_id || {};
-        const autoCodes = (Array.isArray(options.autoLanguages) ? options.autoLanguages : []).map((c) => String(c).toLowerCase());
+        const autoCodes = (Array.isArray(options.autoLanguages) && options.autoLanguages.length
+          ? options.autoLanguages
+          : ['en', 'sl']).map((c) => String(c).toLowerCase());
         // A fixed language is a strong preference, not a lock: a Slovenian command spoken while the app is set
         // to English must still be heard as Slovenian, otherwise Whisper "translates" it into English noise.
         const allowedCodes = langEntry.whisper ? [langEntry.code, ...autoCodes.filter((c) => c !== langEntry.code)] : autoCodes;

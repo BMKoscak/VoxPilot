@@ -67,7 +67,7 @@ public class DiscoveredApp
 public class AppConfig
 {
     public string ModelId { get; set; } = "whisper-base";
-    public bool EcoMode { get; set; } = true;
+    public bool EcoMode { get; set; } = false;
     public string Language { get; set; } = "auto";
     public string LastDetectedLanguage { get; set; } = "en";
     public int InputDeviceId { get; set; } = -1; // -1 = Default System Microphone
@@ -81,10 +81,12 @@ public class AppConfig
 
     public static List<string> DefaultAutoLanguages()
     {
-        var list = new List<string> { "en" };
+        // Always keep English and Slovenian available. An English Windows install used to lock
+        // auto-detect to English only, so Slovenian commands were rewritten as nonsense.
+        var list = new List<string> { "sl", "en" };
         string sys = System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName.ToLowerInvariant();
         string sysRegion = System.Globalization.RegionInfo.CurrentRegion.TwoLetterISORegionName.ToLowerInvariant();
-        if (sys != "en" && sys.Length == 2) list.Insert(0, sys);
+        if (sys.Length == 2 && !list.Contains(sys)) list.Insert(0, sys);
         if (sysRegion == "si" && !list.Contains("sl")) list.Insert(0, "sl");
         return list;
     }
@@ -119,7 +121,7 @@ public class AppConfig
     public string ActiveVoiceId { get; set; } = "heart";
     public double VadThreshold { get; set; } = 0.015;
     public int SilenceHoldMs { get; set; } = 520;
-    public int ConfigVersion { get; set; } = 4;
+    public int ConfigVersion { get; set; } = 5;
     public bool AutoCapitalizeDictation { get; set; } = true;
 
     /// <summary>City used for "what's the weather" when no city is named. Set by voice: "my city is Maribor".</summary>
@@ -259,6 +261,20 @@ public class AppConfig
                         if (cfg.WakePhrases != null && !cfg.WakePhrases.Any(p => string.Equals(p, "zbudi se", StringComparison.OrdinalIgnoreCase)))
                             cfg.WakePhrases.Add("zbudi se");
                         cfg.ConfigVersion = 4;
+                        cfg.Save(filePath);
+                    }
+
+                    // v5: English Windows locked auto-detect to English, so Slovenian never ran.
+                    // Keep both languages available, prefer the more accurate Base model, and stop
+                    // pinning the recognizer to two CPU threads on a regular laptop.
+                    if (cfg.ConfigVersion < 5)
+                    {
+                        cfg.AutoLanguages ??= new List<string>();
+                        if (!cfg.AutoLanguages.Contains("en")) cfg.AutoLanguages.Add("en");
+                        if (!cfg.AutoLanguages.Contains("sl")) cfg.AutoLanguages.Insert(0, "sl");
+                        if (cfg.ModelId == "whisper-tiny") cfg.ModelId = "whisper-base";
+                        cfg.EcoMode = false;
+                        cfg.ConfigVersion = 5;
                         cfg.Save(filePath);
                     }
                     return cfg;

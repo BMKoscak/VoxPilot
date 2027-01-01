@@ -1,6 +1,8 @@
 using System;
+using System.Linq;
 using System.Threading;
 using System.Windows;
+using VoxPilot.Services;
 using VoxPilot.Views;
 
 namespace VoxPilot;
@@ -12,6 +14,12 @@ public partial class App : System.Windows.Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+
+        if (e.Args.Any(a => string.Equals(a, "--eval-commands", StringComparison.OrdinalIgnoreCase)))
+        {
+            CommandEval.RunAndExit();
+            return;
+        }
 
         _singleInstanceMutex = new Mutex(true, "VoxPilot_NativeDesktop_SingleInstance", out bool createdNew);
         if (!createdNew)

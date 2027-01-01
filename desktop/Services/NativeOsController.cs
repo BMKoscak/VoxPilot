@@ -210,7 +210,11 @@ public class NativeOsController
     private const uint ABM_REMOVE = 0x00000001;
     private const uint ABM_QUERYPOS = 0x00000002;
     private const uint ABM_SETPOS = 0x00000003;
+    private const uint ABM_GETTASKBARPOS = 0x00000005;
+    private const uint ABE_LEFT = 0;
     private const uint ABE_TOP = 1;
+    private const uint ABE_RIGHT = 2;
+    private const uint ABE_BOTTOM = 3;
 
     private const uint GUI_CARETBLINKING = 0x00000001;
 
@@ -302,16 +306,40 @@ public class NativeOsController
             }
         };
 
-        if (!_appBarRegistered)
-        {
-            SHAppBarMessage(ABM_NEW, ref abd);
-            _appBarRegistered = true;
-        }
+        // Repositioning an already registered bar must start from a clean slate. QUERYPOS treats
+        // our own previous reservation as occupied space, so a second dock call would stack another
+        // bar-height onto the work area and push maximized windows far below the screen edge.
+        if (_appBarRegistered)
+            RemoveAppBar(hwnd);
 
+        SHAppBarMessage(ABM_NEW, ref abd);
+        _appBarRegistered = true;
+
+        abd.rc.Left = screenBounds.Left;
+        abd.rc.Top = screenBounds.Top;
+        abd.rc.Right = screenBounds.Right;
+        abd.rc.Bottom = screenBounds.Top + desiredHeightPx;
         SHAppBarMessage(ABM_QUERYPOS, ref abd);
-        abd.rc.Bottom = abd.rc.Top + desiredHeightPx;
+
+        int top = screenBounds.Top;
+        var taskbar = new APPBARDATA { cbSize = Marshal.SizeOf<APPBARDATA>() };
+        if (SHAppBarMessage(ABM_GETTASKBARPOS, ref taskbar) != 0 && taskbar.uEdge == ABE_TOP)
+            top = Math.Max(top, taskbar.rc.Bottom);
+
+        abd.rc.Left = screenBounds.Left;
+        abd.rc.Right = screenBounds.Right;
+        abd.rc.Top = top;
+        abd.rc.Bottom = top + desiredHeightPx;
         SHAppBarMessage(ABM_SETPOS, ref abd);
-        return abd.rc;
+        // SETPOS can write the approved rectangle back below the reserved strip. The bar itself
+        // must stay on the edge we reserved, otherwise it drops by a full bar height.
+        return new RECT
+        {
+            Left = screenBounds.Left,
+            Top = top,
+            Right = screenBounds.Right,
+            Bottom = top + desiredHeightPx
+        };
     }
 
     public void RemoveAppBar(IntPtr hwnd)
@@ -639,6 +667,7 @@ public class NativeOsController
         ["powerpointa"] = "powerpoint", ["paverpoint"] = "powerpoint", ["spotifyja"] = "spotify", ["spotifaj"] = "spotify",
         ["discorda"] = "discord", ["diskord"] = "discord", ["teamse"] = "teams", ["tims"] = "teams", ["edga"] = "edge", ["edž"] = "edge",
         ["fajerfoks"] = "firefox", ["firefoxa"] = "firefox", ["kalkulatorja"] = "calculator", ["beležnice"] = "notepad",
+        ["pribeležnice"] = "notepad", ["pribeleznice"] = "notepad", ["beleznice"] = "notepad",
         ["raziskovalca"] = "file explorer", ["nastavitev"] = "windows settings", ["outlooka"] = "outlook", ["autluk"] = "outlook"
     };
 
@@ -687,7 +716,8 @@ public class NativeOsController
         // Built-in multilingual synonyms -> English canonical
         var multiSynonyms = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
-            ["bloc de notas"] = "notepad", ["beležnica"] = "notepad", ["beležnico"] = "notepad", ["beleznico"] = "notepad", ["блокнот"] = "notepad",
+            ["bloc de notas"] = "notepad", ["beležnica"] = "notepad", ["beležnico"] = "notepad", ["beleznico"] = "notepad",
+            ["beležnice"] = "notepad", ["beleznice"] = "notepad", ["блокнот"] = "notepad",
             ["calculadora"] = "calculator", ["rechner"] = "calculator", ["taschenrechner"] = "calculator", ["kalkulator"] = "calculator", ["калькулятор"] = "calculator",
             ["explorador"] = "file explorer", ["raziskovalec"] = "file explorer", ["проводник"] = "file explorer", ["files"] = "file explorer", ["explorer"] = "file explorer",
             ["nastavitve"] = "windows settings", ["einstellungen"] = "windows settings", ["configuración"] = "windows settings", ["settings"] = "windows settings",

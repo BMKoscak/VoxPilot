@@ -182,7 +182,7 @@ rl.on('line', async (line) => {
   try {
     if (msg.cmd === 'load_model') {
       await speech.ensureModel(msg.modelId || 'whisper-tiny', msg.ecoMode !== false);
-      if (msg.warmupKokoro !== false) {
+      if (msg.warmupKokoro === true) {
         ensureKokoroLoaded()
           .then(() => generateKokoroPcmBase64("I'm here.", msg.voiceId || 'af_heart', 1.03))
           .catch(() => {});

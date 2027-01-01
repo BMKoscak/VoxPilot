@@ -25,12 +25,12 @@
 
 Most desktop voice tools force an awkward tradeoff: either they rely on cloud subscriptions that stream your microphone 24/7, sound like 2005 robotic text-to-speech, or can't tell whether you want to **type a sentence** or **run a command**.
 
-**VoxPilot 3.0** brings a modern, frosted-glass native **`.NET 9` WPF** experience to Windows—designed to run effortlessly even on **low-end 4–8 GB RAM laptops**:
+**VoxPilot** is a native **`.NET 9` WPF** voice bar for Windows. The top bar shows what it heard and what it did. English and Slovenian commands both work, including on an English Windows install:
 
 - **✦ Ambient Agent Screen Glow** — Inspired by modern computer-use agents, your screen edges softly illuminate with an aurora halo and a floating **`✦ VoxPilot is opening Google Docs...`** pill whenever VoxPilot acts on your behalf.
 - **🪟 Native Docked Windows Top Bar (or Dynamic Island Pill)** — Uses Win32 `SHAppBarMessage` to dock cleanly at the top of your monitor so maximized windows snap underneath, and `WS_EX_NOACTIVATE` so clicking bar controls **never steals focus** from your active window or blinking cursor.
 - **🧠 Smart Context Engine (Knows When to Type vs. Act)** — Inspects `UIAutomation.FocusedElement` and Win32 carets live. Focus any text input, code editor, browser bar, or chat box and speak naturally to **auto-type** (with auto-capitalization, spoken punctuation, and *"Scratch that"* undo). Click outside a text box and speak naturally to control Windows.
-- **🌐 Live Language-Morphing UI & Human Voice Sync** — Speak in any of **99 languages** in Auto-Detect mode (or pick a language): VoxPilot extracts Whisper's `<|lang|>` token in a single pass, **morphs its own UI labels into your language**, and replies in a **lifelike human voice in that same language**.
+- **English and Slovenian on the bar** — Click the language chip to switch **Auto · EN/SL**, **English**, or **Slovenščina**. Auto-detect always allows both languages, so Slovenian commands are not forced into English.
 - **🎙 Real Human Voices, Not Robotic TTS** — Powered offline by **24 kHz `Kokoro-82M`** neural voices (*Heart, Michael, Bella, Liam, Nicole, Emma, George, Puck*) plus **25+ language natural neural voices**—complete with natural breath, warmth, and studio EQ.
 - **🚀 Universal Voice Workflows** — Say *"Create a Google Doc"*, *"Write an email about Friday's launch"*, *"Make a new folder called Designs"*, *"Create a file notes.md"*, *"Open Notepad and write meeting recap"*, *"Show numbers"*, or *"Click Save"*.
 

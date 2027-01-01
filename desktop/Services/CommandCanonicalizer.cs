@@ -165,6 +165,7 @@ public static class CommandCanonicalizer
         "zapri zavihek", "zapri vse zavihke", "zapri aplikacijo", "zapri program", "zapri okno", "nov zavihek",
         "naslednji zavihek", "prejšnji zavihek", "fotografiraj", "slikaj", "naredi fotografijo", "posnetek zaslona",
         "pomakni dol", "pomakni gor", "pojdi nazaj", "osveži stran", "pokaži številke", "pokaži mrežo",
+        "odpri beležnico", "odpri kalkulator", "naredi posnetek zaslona", "poišči recepte", "koliko je ura",
         "klikni prvo povezavo", "odpri prvi rezultat", "desni klik", "dvojni klik", "pritisni enter",
         "pomanjšaj okno", "povečaj okno", "pokaži namizje", "preklopi okno", "kopiraj", "prilepi", "razveljavi",
         "shrani", "izberi vse", "glasneje", "tišje", "utišaj", "premakni miško gor", "premakni miško dol",
@@ -396,8 +397,14 @@ public static class CommandCanonicalizer
         // "Odpri nov zavihek" / "Odpri Word" run together or split by Whisper ("Odprinno zavihek", "Od privord").
         (new Regex(@"\bodpri[mn]n?o\b", RegexOptions.Compiled), "odpri nov"),
         (new Regex(@"^od\s+pri(?=\w{2,})", RegexOptions.Compiled), "odpri "),
+        (new Regex(@"\b(?:pribeležnic\w*|pribeležnice|pribeleznice|beležnice|beleznice|beležnico|beleznico)\b", RegexOptions.Compiled), "beležnico"),
         // "Poišči …" heard as "Pojihšči", "Pojisti", "Pojšči".
         (new Regex(@"\b(?:pojihšči|pojihsci|pojišči|pojisci|pojisti|pojšči|pojsci|poišći|poisci)\b", RegexOptions.Compiled), "poišči"),
+        (new Regex(@"\b(?:naridi|naredy|naredii)\b", RegexOptions.Compiled), "naredi"),
+        (new Regex(@"\b(?:postnitek|posnetk|posneteg)\b", RegexOptions.Compiled), "posnetek"),
+        (new Regex(@"\bza\s+slona\b", RegexOptions.Compiled), "zaslona"),
+        (new Regex(@"\b(?:pokażište|pokaziste|pokažište|pokazište)\b", RegexOptions.Compiled), "pokaži številke"),
+        (new Regex(@"\b(?:viltke|številk[ei]|stevilk[ei]|vilke)\b", RegexOptions.Compiled), "številke"),
         (new Regex(@"\b(?:premaknim|premakne|premaknite|premakn)\b", RegexOptions.Compiled), "premakni"),
         (new Regex(@"\b(?:pomaknim|pomakne|pomaknite)\b", RegexOptions.Compiled), "pomakni"),
         (new Regex(@"\b(?:za vihek|za vihak|zavihak|zavihk|za vijek|zavijek)\b", RegexOptions.Compiled), "zavihek"),
@@ -422,6 +429,10 @@ public static class CommandCanonicalizer
 
     private static string FixSlips(string s)
     {
+        s = Regex.Replace(s, @"^(?:pokażište|pokaziste|pokažište|pokazište)\s+(?:viltke|vilke|številke|stevilke)$", "pokaži številke");
+        s = Regex.Replace(s, @"^(?:odprj|odpri)\s+(?:belježnico|beljeznico|beležnico|beleznico)$", "odpri beležnico");
+        s = Regex.Replace(s, @"^(?:naridi|naredi)\s+(?:posnetek|postnitek)\s+(?:za\s+slona|zaslona)$", "naredi posnetek zaslona");
+
         foreach (var (re, fix) in SlipFixes) s = re.Replace(s, fix);
         return s;
     }

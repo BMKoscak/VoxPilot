@@ -212,7 +212,8 @@ public class LocalWhisperClient : IDisposable
             cmd = "load_model",
             modelId,
             ecoMode,
-            voiceId
+            voiceId,
+            warmupKokoro = false
         }, TimeSpan.FromMinutes(3));
     }
 

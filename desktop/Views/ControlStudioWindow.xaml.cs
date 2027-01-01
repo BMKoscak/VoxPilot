@@ -93,13 +93,16 @@ public partial class ControlStudioWindow : Window
 
     private void ApplyStudioGlassTheme(ThemePalette p)
     {
-        WindowsThemeAndGlassService.ApplyStudioDwmBackdrop(this, p.IsLight);
+        // Studio inputs, dropdowns, and title buttons are drawn for the dark glass palette.
+        // Following a light Windows theme painted the window white and left those controls unreadable.
+        var studio = WindowsThemeAndGlassService.BuildPalette("GlassDark");
+        WindowsThemeAndGlassService.ApplyStudioDwmBackdrop(this, false);
 
-        Background = new SolidColorBrush(p.IsLight ? Color.FromArgb(228, 244, 247, 253) : Color.FromArgb(224, 8, 13, 22));
-        StudioOuterShell.Background = new SolidColorBrush(p.GlassSurface);
-        StudioOuterShell.BorderBrush = new SolidColorBrush(p.SubtleBorder);
-        Foreground = new SolidColorBrush(p.PrimaryText);
-        TxtWindowBrand.Foreground = new SolidColorBrush(p.PrimaryText);
+        Background = new SolidColorBrush(Color.FromArgb(235, 8, 13, 22));
+        StudioOuterShell.Background = new SolidColorBrush(Color.FromArgb(242, 10, 16, 28));
+        StudioOuterShell.BorderBrush = new SolidColorBrush(studio.SubtleBorder);
+        Foreground = new SolidColorBrush(studio.PrimaryText);
+        TxtWindowBrand.Foreground = new SolidColorBrush(studio.PrimaryText);
 
         BtnThemeCycle.Content = T(_bar.Config.ThemeMode switch
         {
@@ -156,10 +159,11 @@ public partial class ControlStudioWindow : Window
 
         Brush activeNavBg = new SolidColorBrush(Color.FromArgb(52, _bar.CurrentPalette.Accent.R, _bar.CurrentPalette.Accent.G, _bar.CurrentPalette.Accent.B));
         var navButtons = new[] { NavApps, NavVoices, NavContext, NavModels };
+        var studio = WindowsThemeAndGlassService.BuildPalette("GlassDark");
         for (int i = 0; i < navButtons.Length; i++)
         {
             navButtons[i].Background = i == index ? activeNavBg : System.Windows.Media.Brushes.Transparent;
-            navButtons[i].Foreground = new SolidColorBrush(i == index ? _bar.CurrentPalette.PrimaryText : _bar.CurrentPalette.SecondaryText);
+            navButtons[i].Foreground = new SolidColorBrush(i == index ? studio.PrimaryText : studio.SecondaryText);
         }
 
         // Smooth 220ms CubicEase page slide-in + fade
@@ -217,7 +221,12 @@ public partial class ControlStudioWindow : Window
         if (IsLoaded) RetranslateSoon();
     }
 
-    private void TxtAppSearch_TextChanged(object sender, TextChangedEventArgs e) => RefreshAppsList();
+    private void TxtAppSearch_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (TxtAppSearchHint != null)
+            TxtAppSearchHint.Visibility = string.IsNullOrEmpty(TxtAppSearch.Text) ? Visibility.Visible : Visibility.Collapsed;
+        RefreshAppsList();
+    }
 
     private async void BtnRescanApps_Click(object sender, RoutedEventArgs e)
     {
@@ -316,10 +325,10 @@ public partial class ControlStudioWindow : Window
     private void UpdateVoiceSliderLabels()
     {
         if (LblSpeed == null) return;
-        LblSpeed.Text = $"{T("Natural Speaking Pace")}: {SldSpeed.Value:0.00}x";
-        LblVol.Text = $"{T("Voice Volume")}: {Math.Round(SldVol.Value)}%";
-        LblBass.Text = $"{T("Studio Warmth (Low EQ)")}: {(SldBass.Value > 0 ? "+" : "")}{SldBass.Value:0.0} dB";
-        LblPitch.Text = $"{T("Fine Pitch Tune")}: {(SldPitch.Value > 0 ? "+" : "")}{SldPitch.Value:0.0} st";
+        LblSpeed.Text = $"{T("Pace")}: {SldSpeed.Value:0.00}x";
+        LblVol.Text = $"{T("Volume")}: {Math.Round(SldVol.Value)}%";
+        LblBass.Text = $"{T("Warmth")}: {(SldBass.Value > 0 ? "+" : "")}{SldBass.Value:0.0} dB";
+        LblPitch.Text = $"{T("Pitch")}: {(SldPitch.Value > 0 ? "+" : "")}{SldPitch.Value:0.0} st";
     }
 
     private VoicePersona BuildPersonaFromEditor()
