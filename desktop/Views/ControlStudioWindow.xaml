@@ -387,8 +387,8 @@
                                Margin="0,0,10,0"
                                RenderOptions.BitmapScalingMode="HighQuality" />
                         <TextBlock x:Name="TxtWindowBrand" Text="VoxPilot" FontSize="16" FontWeight="Bold" VerticalAlignment="Center" />
-                        <Border Background="#2210B981" BorderBrush="#5510B981" BorderThickness="1" CornerRadius="10" Padding="8,2" Margin="10,0,0,0" VerticalAlignment="Center">
-                            <TextBlock Text="Human Voice &amp; Glass Edition" FontSize="10.5" FontWeight="SemiBold" Foreground="#34D399" />
+                        <Border Background="#2210B981" BorderBrush="#5510B981" BorderThickness="1" CornerRadius="10" Padding="8,2" Margin="10,0,16,0" VerticalAlignment="Center">
+                            <TextBlock Text="Studio" FontSize="10.5" FontWeight="SemiBold" Foreground="#34D399" />
                         </Border>
                     </StackPanel>
 
@@ -396,7 +396,7 @@
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" shell:WindowChrome.IsHitTestVisibleInChrome="True">
                         <Button x:Name="BtnThemeCycle"
                                 Style="{StaticResource SecondaryBtn}"
-                                Content="◐ Theme: Match Windows"
+                                Content="Bar theme"
                                 Padding="11,5"
                                 Margin="0,0,12,0"
                                 Click="BtnThemeCycle_Click"
@@ -519,11 +519,30 @@
                                                     <TextBlock Text="{Binding LaunchKind}" FontSize="11" Foreground="#CBD5E1" Opacity="0.9" />
                                                 </StackPanel>
 
-                                                <TextBox Grid.Column="2"
-                                                         Text="{Binding CustomNicknames, UpdateSourceTrigger=PropertyChanged}"
-                                                         VerticalAlignment="Center"
-                                                         Margin="0,0,10,0"
-                                                         ToolTip="Custom voice nickname(s), e.g. code, studio, browser" />
+                                                <Grid Grid.Column="2" Margin="0,0,10,0">
+                                                    <TextBox Text="{Binding CustomNicknames, UpdateSourceTrigger=PropertyChanged}"
+                                                             VerticalAlignment="Center"
+                                                             ToolTip="Custom voice nickname(s), e.g. code, studio, browser" />
+                                                    <TextBlock Text="Nickname"
+                                                               Margin="12,0,0,0"
+                                                               VerticalAlignment="Center"
+                                                               Foreground="#94A3B8"
+                                                               IsHitTestVisible="False">
+                                                        <TextBlock.Style>
+                                                            <Style TargetType="TextBlock">
+                                                                <Setter Property="Visibility" Value="Collapsed" />
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding CustomNicknames}" Value="">
+                                                                        <Setter Property="Visibility" Value="Visible" />
+                                                                    </DataTrigger>
+                                                                    <DataTrigger Binding="{Binding CustomNicknames}" Value="{x:Null}">
+                                                                        <Setter Property="Visibility" Value="Visible" />
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </TextBlock.Style>
+                                                    </TextBlock>
+                                                </Grid>
 
                                                 <Button Grid.Column="3" Style="{StaticResource SecondaryBtn}" Content="Save Alias" Tag="{Binding}" Margin="0,0,7,0" Click="BtnSaveAppAlias_Click" />
                                                 <Button Grid.Column="4" Style="{StaticResource PrimaryBtn}" Content="Launch" Tag="{Binding}" Padding="13,7" Click="BtnLaunchAppRow_Click" />
@@ -581,7 +600,7 @@
 
                         <!-- Right: Human Voice Customization & Live Audition -->
                         <Border Grid.Column="1" Background="#16FFFFFF" BorderBrush="#2AFFFFFF" BorderThickness="1" CornerRadius="14" Padding="20">
-                            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                            <ScrollViewer x:Name="VoiceEditorScroll" VerticalScrollBarVisibility="Auto">
                                 <StackPanel>
                                     <TextBlock Text="Lifelike Human Talkback Studio" FontSize="18" FontWeight="Bold" Margin="0,0,0,4" TextWrapping="Wrap" />
                                     <TextBlock Text="Powered locally by Kokoro-82M neural speech—natural breath, warmth, and human intonation without robotic TTS artifacts."
@@ -652,7 +671,7 @@
                                     <Border Background="#18000000" BorderBrush="#2CFFFFFF" BorderThickness="1" CornerRadius="11" Padding="13" Margin="0,0,0,14">
                                         <StackPanel>
                                             <DockPanel>
-                                                <TextBlock Text="Recorded voice clip" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                                <TextBlock Text="Recorded voice clip" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,12,0" />
                                                 <Button x:Name="BtnRecClip" DockPanel.Dock="Right" Style="{StaticResource SecondaryBtn}" Content="Record" Click="BtnRecClip_Click" />
                                             </DockPanel>
                                             <CheckBox x:Name="ChkUseClip" Style="{StaticResource PillToggleSwitch}" Content="Play recorded clip for confirmations" Margin="0,10,0,0" />
@@ -684,13 +703,13 @@
                         <Border Grid.Column="0" Background="#16FFFFFF" BorderBrush="#2AFFFFFF" BorderThickness="1" CornerRadius="14" Padding="18" Margin="0,0,14,0">
                             <DockPanel>
                                 <StackPanel DockPanel.Dock="Top">
-                                    <TextBlock Text="Smart Context &amp; Standby Lifecycle" FontSize="18" FontWeight="Bold" />
+                                    <TextBlock Text="Smart Context &amp; Standby" FontSize="18" FontWeight="Bold" TextWrapping="Wrap" />
                                     <TextBlock Text="VoxPilot inspects Windows UIAutomation focus automatically: it types naturally when an input is focused and executes OS actions otherwise."
                                                Opacity="0.74" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,14" />
 
                                     <CheckBox x:Name="ChkAutoCap"
                                               Style="{StaticResource PillToggleSwitch}"
-                                              Content="Auto-capitalize sentences &amp; smart punctuation"
+                                              Content="Auto-capitalize sentences"
                                               Margin="0,0,0,14"
                                               Checked="ChkAutoCap_Changed"
                                               Unchecked="ChkAutoCap_Changed" />
@@ -706,7 +725,10 @@
                                     <TextBlock Text="Live Voice Simulator" FontWeight="Bold" FontSize="13.5" Margin="0,0,0,6" />
                                     <DockPanel Margin="0,0,0,10">
                                         <Button DockPanel.Dock="Right" Style="{StaticResource PrimaryBtn}" Content="Run" Margin="8,0,0,0" Click="BtnSimulateCmd_Click" />
-                                        <TextBox x:Name="TxtSimulateCmd" ToolTip="Try: 'open calculator', 'standby', 'hey pilot open notepad', 'show numbers'" />
+                                        <Grid>
+                                            <TextBox x:Name="TxtSimulateCmd" ToolTip="Try: 'open calculator', 'standby', 'hey pilot open notepad', 'show numbers'" TextChanged="TxtSimulateCmd_TextChanged" />
+                                            <TextBlock x:Name="TxtSimulateHint" Text="Try: open calculator" Margin="12,0,0,0" VerticalAlignment="Center" Foreground="#94A3B8" IsHitTestVisible="False" />
+                                        </Grid>
                                     </DockPanel>
                                 </StackPanel>
 
@@ -721,7 +743,10 @@
                                 <StackPanel DockPanel.Dock="Top" Margin="0,0,0,12">
                                     <TextBlock Text="Custom Multilingual Voice Macros" FontSize="18" FontWeight="Bold" Margin="0,0,0,10" />
                                     <TextBlock Text="When I say:" FontSize="12" Opacity="0.75" />
-                                    <TextBox x:Name="TxtMacroPhrase" Margin="0,4,0,10" />
+                                    <Grid Margin="0,4,0,10">
+                                        <TextBox x:Name="TxtMacroPhrase" TextChanged="TxtMacroPhrase_TextChanged" />
+                                        <TextBlock x:Name="TxtMacroPhraseHint" Text="workspace notes" Margin="12,0,0,0" VerticalAlignment="Center" Foreground="#94A3B8" IsHitTestVisible="False" />
+                                    </Grid>
 
                                     <Grid Margin="0,0,0,10">
                                         <Grid.ColumnDefinitions>
@@ -735,13 +760,19 @@
                                             <ComboBoxItem Content="TypeText" />
                                             <ComboBoxItem Content="Shell" />
                                         </ComboBox>
-                                        <TextBox x:Name="TxtMacroTarget" Grid.Column="1" />
+                                        <Grid Grid.Column="1">
+                                            <TextBox x:Name="TxtMacroTarget" TextChanged="TxtMacroTarget_TextChanged" />
+                                            <TextBlock x:Name="TxtMacroTargetHint" Text="notepad.exe" Margin="12,0,0,0" VerticalAlignment="Center" Foreground="#94A3B8" IsHitTestVisible="False" />
+                                        </Grid>
                                     </Grid>
 
                                     <TextBlock Text="Spoken Human Confirmation:" FontSize="12" Opacity="0.75" />
                                     <DockPanel Margin="0,4,0,0">
                                         <Button DockPanel.Dock="Right" Style="{StaticResource PrimaryBtn}" Content="+ Add Macro" Margin="8,0,0,0" Click="BtnAddMacro_Click" />
-                                        <TextBox x:Name="TxtMacroReply" />
+                                        <Grid>
+                                            <TextBox x:Name="TxtMacroReply" TextChanged="TxtMacroReply_TextChanged" />
+                                            <TextBlock x:Name="TxtMacroReplyHint" Text="Here's Notepad." Margin="12,0,0,0" VerticalAlignment="Center" Foreground="#94A3B8" IsHitTestVisible="False" />
+                                        </Grid>
                                     </DockPanel>
                                 </StackPanel>
 
@@ -749,10 +780,10 @@
                                     <ListBox.ItemTemplate>
                                         <DataTemplate>
                                             <DockPanel Margin="4,5">
-                                                <Button DockPanel.Dock="Right" Style="{StaticResource SecondaryBtn}" Content="Delete" Padding="9,4" Tag="{Binding}" Click="BtnDeleteMacro_Click" />
-                                                <StackPanel>
-                                                    <TextBlock Text="{Binding Phrase}" FontWeight="Bold" Foreground="#38BDF8" />
-                                                    <TextBlock Text="{Binding Target}" FontSize="11.5" Opacity="0.7" />
+                                                <Button DockPanel.Dock="Right" Style="{StaticResource SecondaryBtn}" Content="Delete" Padding="9,4" Margin="10,0,0,0" Tag="{Binding}" Click="BtnDeleteMacro_Click" />
+                                                <StackPanel Margin="0,0,8,0">
+                                                    <TextBlock Text="{Binding Phrase}" FontWeight="Bold" Foreground="#38BDF8" TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock Text="{Binding Target}" FontSize="11.5" Opacity="0.7" TextTrimming="CharacterEllipsis" />
                                                 </StackPanel>
                                             </DockPanel>
                                         </DataTemplate>
@@ -773,11 +804,12 @@
                             <ScrollViewer VerticalScrollBarVisibility="Auto">
                             <StackPanel>
                                 <TextBlock Text="Audio Input &amp; Local AI Engine" FontSize="18" FontWeight="Bold" Margin="0,0,0,6" />
-                                <TextBlock Text="Choose your physical microphone input device, recognition model, and active UI/voice language."
-                                           Opacity="0.74" FontSize="12.5" TextWrapping="Wrap" Margin="0,0,0,14" />
+                                <TextBlock Text="Microphone, recognition model, and language."
+                                           Opacity="0.74" FontSize="12.5" TextWrapping="Wrap" Margin="0,0,0,10" />
 
                                 <TextBlock Text="Microphone Input Device" FontSize="12" Opacity="0.75" Margin="0,0,0,5" />
-                                <ComboBox x:Name="CmbInputMic" Height="36" Margin="0,0,0,14" SelectionChanged="CmbInputMic_SelectionChanged" />
+                                <ComboBox x:Name="CmbInputMic" Height="36" Margin="0,0,0,6" SelectionChanged="CmbInputMic_SelectionChanged" />
+                                <TextBlock x:Name="LblMicHint" Text="" Foreground="#FBBF24" FontSize="12" Margin="0,0,0,12" TextWrapping="Wrap" />
 
                                 <TextBlock Text="Select Local Recognition Model" FontSize="12" Opacity="0.75" Margin="0,0,0,5" />
                                 <ComboBox x:Name="CmbModel" Height="36" Margin="0,0,0,14">

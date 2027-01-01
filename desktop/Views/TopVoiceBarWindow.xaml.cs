@@ -45,6 +45,7 @@ public partial class TopVoiceBarWindow : Window
     private int _queuedUtterances;
     private string _pendingDetectedLanguage = "";
     private bool _speechReady;
+    private bool _helpOpen;
 
     private const int WM_HOTKEY = 0x0312;
     private const uint MOD_ALT = 0x0001;
@@ -118,12 +119,15 @@ public partial class TopVoiceBarWindow : Window
         TxtAction.Foreground = textBrush;
         TxtLatencyTag.Foreground = new SolidColorBrush(CurrentPalette.SecondaryText);
         TxtPromptBadge.Foreground = new SolidColorBrush(CurrentPalette.Accent);
-        TxtActionBadge.Foreground = new SolidColorBrush(Color.FromRgb(52, 211, 153));
-
         Brush chipBg = CurrentPalette.IsLight
-            ? new SolidColorBrush(Color.FromArgb(175, 255, 255, 255))
+            ? new SolidColorBrush(Color.FromArgb(235, 226, 232, 240))
             : new SolidColorBrush(Color.FromArgb(38, 255, 255, 255));
-        Brush chipBorder = new SolidColorBrush(CurrentPalette.SpecularBorder);
+        Brush chipBorder = CurrentPalette.IsLight
+            ? new SolidColorBrush(Color.FromArgb(90, 15, 23, 42))
+            : new SolidColorBrush(CurrentPalette.SpecularBorder);
+        TxtActionBadge.Foreground = new SolidColorBrush(CurrentPalette.IsLight
+            ? Color.FromRgb(4, 120, 87)
+            : Color.FromRgb(52, 211, 153));
 
         foreach (var btn in new[] { BtnContextChip, BtnNumbers, BtnGrid, BtnHelp, BtnAppsStudio, BtnLangQuick, BtnVoiceQuick, BtnDockMode, BtnOpenStudio, BtnMinimizeTray })
         {
@@ -165,11 +169,28 @@ public partial class TopVoiceBarWindow : Window
 
     private void ShowIdleReadyState()
     {
+        _helpOpen = false;
         bool sl = Config.EffectiveUiLanguage == "sl" || Config.Language == "sl";
+        TxtPromptBadge.Text = sl ? "SLIŠANO" : "HEARD";
         TxtHeard.Text = sl
-            ? "Recite ukaz — Odpri Chrome, Odpri beležnico, Koliko je ura"
+            ? "Recite ukaz — Odpri Chrome"
             : "Say a command — Open Chrome";
+
+        if (CurrentState == ListeningState.Off)
+        {
+            bool hasMic = AudioService.HasInputDevice();
+            TxtActionBadge.Text = sl ? "MIKROFON" : "MIC OFF";
+            TxtActionBadge.Foreground = new SolidColorBrush(Color.FromRgb(180, 83, 9));
+            TxtAction.Text = hasMic
+                ? (sl ? "Kliknite gumb mikrofona ali pritisnite Ctrl+Shift+Space." : "Click the microphone button or press Ctrl+Shift+Space.")
+                : (sl ? "Ni mikrofona. Priključite ga ali odprite Studio in preizkusite ukaz." : "No microphone found. Plug one in, or open Studio and try a command.");
+            return;
+        }
+
         TxtActionBadge.Text = sl ? "PRIPRAVLJEN" : "READY";
+        TxtActionBadge.Foreground = new SolidColorBrush(CurrentPalette.IsLight
+            ? Color.FromRgb(4, 120, 87)
+            : Color.FromRgb(52, 211, 153));
         TxtAction.Text = sl
             ? "VoxPilot naredi, kar rečete. Angleščina in slovenščina delujeta."
             : "VoxPilot acts on what you say. English and Slovenian both work.";
@@ -375,6 +396,7 @@ public partial class TopVoiceBarWindow : Window
             _ => Config.Language.ToUpperInvariant()
         };
         BtnHelp.Content = Config.EffectiveUiLanguage == "sl" ? "Kaj lahko rečem?" : "What can I say?";
+        TxtPromptBadge.Text = Config.EffectiveUiLanguage == "sl" ? "SLIŠANO" : "HEARD";
 
         var v = Config.GetActiveVoice();
         string shortVoice = v.Name.Split('—')[0].Trim();
@@ -493,10 +515,10 @@ public partial class TopVoiceBarWindow : Window
                 }
             }
         }
-        catch (Exception ex)
+        catch (Exception)
         {
             CurrentState = ListeningState.Off;
-            AnimateBannerMessage($"{ex.Message} — Open Studio to simulate commands");
+            ShowIdleReadyState();
         }
 
         SyncTopBarLabels();
@@ -748,14 +770,23 @@ public partial class TopVoiceBarWindow : Window
 
     private void BtnHelp_Click(object sender, RoutedEventArgs e)
     {
+        if (_helpOpen)
+        {
+            ShowIdleReadyState();
+            return;
+        }
+
+        _helpOpen = true;
         bool sl = Config.EffectiveUiLanguage == "sl" || Config.Language == "sl";
+        TxtPromptBadge.Text = sl ? "SLIŠANO" : "HEARD";
         TxtHeard.Text = sl
-            ? "Odpri Chrome · Zapri zavihek · Pomakni dol · Koliko je ura · Poišči recepte"
-            : "Open Chrome · Close tab · Scroll down · What time is it · Search for recipes";
+            ? "Odpri Chrome · Zapri zavihek · Pomakni dol · Koliko je ura"
+            : "Open Chrome · Close tab · Scroll down · What time is it";
         TxtActionBadge.Text = sl ? "PRIMERI" : "EXAMPLES";
+        TxtActionBadge.Foreground = new SolidColorBrush(CurrentPalette.Accent);
         TxtAction.Text = sl
-            ? "Odpri beležnico · Pokaži številke · Posnetek zaslona · Glasneje · Zapri okno · Zbudi se"
-            : "Open Notepad · Show numbers · Take a screenshot · Volume up · Close window · Wake up";
+            ? "Odpri beležnico · Pokaži številke · Posnetek zaslona · Zbudi se. Kliknite znova za zaprtje."
+            : "Open Notepad · Show numbers · Take a screenshot · Wake up. Click again to close.";
     }
     private void BtnVoiceQuick_Click(object sender, RoutedEventArgs e) => OpenControlStudio(tabIndex: 1);
 
@@ -814,7 +845,7 @@ public partial class TopVoiceBarWindow : Window
         double top = barBottom + 8;
         double maxHeight = Math.Max(360, work.Bottom - top - 8);
         _studioWindow.MinHeight = Math.Min(_studioWindow.MinHeight, maxHeight);
-        _studioWindow.Height = Math.Min(560, maxHeight);
+        _studioWindow.Height = Math.Min(600, maxHeight);
         _studioWindow.Width = Math.Min(980, Math.Max(720, work.Width - 24));
         _studioWindow.Left = work.Left + Math.Max(8, (work.Width - _studioWindow.Width) / 2);
         _studioWindow.Top = top;

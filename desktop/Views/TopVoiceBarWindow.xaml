@@ -95,7 +95,7 @@
                             </Border>
 
                             <Button x:Name="BtnMicPill"
-                                    MinWidth="148"
+                                    MinWidth="176"
                                     Click="BtnMicPill_Click"
                                     MouseRightButtonUp="BtnMicPill_RightClick"
                                     Cursor="Hand"
@@ -143,7 +143,7 @@
                         <Button x:Name="BtnLangQuick"
                                 Style="{StaticResource GlassChipButton}"
                                 Content="Auto · EN/SL"
-                                Width="118"
+                                Width="128"
                                 Margin="8,0,0,0"
                                 Click="BtnLangQuick_Click"
                                 MouseRightButtonUp="BtnLangQuick_RightClick"

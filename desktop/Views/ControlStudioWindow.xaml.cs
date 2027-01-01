@@ -104,12 +104,12 @@ public partial class ControlStudioWindow : Window
         Foreground = new SolidColorBrush(studio.PrimaryText);
         TxtWindowBrand.Foreground = new SolidColorBrush(studio.PrimaryText);
 
-        BtnThemeCycle.Content = T(_bar.Config.ThemeMode switch
+        BtnThemeCycle.Content = _bar.Config.ThemeMode switch
         {
-            "GlassDark" => "◐ Theme: Obsidian Glass",
-            "FrostedLight" => "◐ Theme: Frosted Light",
-            _ => "◐ Theme: Match Windows"
-        });
+            "GlassDark" => "Bar: dark",
+            "FrostedLight" => "Bar: light",
+            _ => "Bar theme"
+        };
     }
 
     private void BtnThemeCycle_Click(object sender, RoutedEventArgs e)
@@ -176,6 +176,7 @@ public partial class ControlStudioWindow : Window
         AnimatedStage.BeginAnimation(OpacityProperty, fade);
 
         if (index == 0) RefreshAppsList();
+        if (index == 1) VoiceEditorScroll?.ScrollToHome();
         if (index == 3) RefreshTelemetryLabel();
         RetranslateSoon();
     }
@@ -216,8 +217,11 @@ public partial class ControlStudioWindow : Window
                 (a.CustomNicknames ?? "").Contains(q, StringComparison.OrdinalIgnoreCase));
         }
 
-        LstApps.ItemsSource = filtered.ToList();
-        LblAppCount.Text = $"{all.Count} {T("apps recognized")}";
+        var shown = filtered.ToList();
+        LstApps.ItemsSource = shown;
+        LblAppCount.Text = string.IsNullOrWhiteSpace(q)
+            ? $"{all.Count} {T("apps recognized")}"
+            : $"{shown.Count} of {all.Count}";
         if (IsLoaded) RetranslateSoon();
     }
 
@@ -226,6 +230,30 @@ public partial class ControlStudioWindow : Window
         if (TxtAppSearchHint != null)
             TxtAppSearchHint.Visibility = string.IsNullOrEmpty(TxtAppSearch.Text) ? Visibility.Visible : Visibility.Collapsed;
         RefreshAppsList();
+    }
+
+    private void TxtSimulateCmd_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (TxtSimulateHint != null)
+            TxtSimulateHint.Visibility = string.IsNullOrEmpty(TxtSimulateCmd.Text) ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void TxtMacroPhrase_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (TxtMacroPhraseHint != null)
+            TxtMacroPhraseHint.Visibility = string.IsNullOrEmpty(TxtMacroPhrase.Text) ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void TxtMacroTarget_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (TxtMacroTargetHint != null)
+            TxtMacroTargetHint.Visibility = string.IsNullOrEmpty(TxtMacroTarget.Text) ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void TxtMacroReply_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (TxtMacroReplyHint != null)
+            TxtMacroReplyHint.Visibility = string.IsNullOrEmpty(TxtMacroReply.Text) ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private async void BtnRescanApps_Click(object sender, RoutedEventArgs e)
@@ -550,10 +578,19 @@ public partial class ControlStudioWindow : Window
         var mics = _bar.AudioService.GetInputMicrophones();
         for (int i = 0; i < mics.Count; i++)
         {
-            CmbInputMic.Items.Add(new ComboBoxItem { Content = $"🎙  {mics[i].Name}", Tag = mics[i].Id });
+            string micName = !_bar.AudioService.HasInputDevice() && mics[i].Id < 0
+                ? "No microphone found"
+                : mics[i].Name;
+            CmbInputMic.Items.Add(new ComboBoxItem { Content = $"🎙  {micName}", Tag = mics[i].Id });
             if (mics[i].Id == _bar.Config.InputDeviceId) selMicIdx = i;
         }
         CmbInputMic.SelectedIndex = selMicIdx;
+        if (LblMicHint != null)
+        {
+            LblMicHint.Text = _bar.AudioService.HasInputDevice()
+                ? ""
+                : "No microphone found. Plug one in, then rescan or restart VoxPilot.";
+        }
 
         foreach (ComboBoxItem item in CmbModel.Items)
         {
@@ -681,10 +718,9 @@ public partial class ControlStudioWindow : Window
 
     private void RefreshTelemetryLabel()
     {
-        var (totalMb, availMb, loadPct, appMb) = _bar.OsController.GetMemoryTelemetry();
-        var acc = _bar.CurrentPalette.Accent;
-        string modeStr = _bar.CurrentPalette.IsLight ? "Windows Light Theme" : "Windows Dark Theme";
-        LblRamTelemetry.Text = $"VoxPilot Native UI: {appMb} MB  •  PC RAM: {loadPct}% ({availMb} MB free of {totalMb} MB)\nActive Blend: {modeStr} + Windows Accent RGB({acc.R}, {acc.G}, {acc.B})";
+        var (_, availMb, _, appMb) = _bar.OsController.GetMemoryTelemetry();
+        string modeStr = _bar.CurrentPalette.IsLight ? "Windows light theme" : "Windows dark theme";
+        LblRamTelemetry.Text = $"VoxPilot is using {appMb} MB. {availMb} MB of memory is free.\nThe top bar follows the {modeStr}.";
     }
 
     #endregion

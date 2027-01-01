@@ -125,6 +125,12 @@ public class AudioCaptureAndDspService : IDisposable
     public event Action<bool>? OnSpeechGateChanged;
     public event Action<byte[]>? OnUtteranceCaptured;
 
+    public bool HasInputDevice()
+    {
+        try { return waveInGetNumDevs() > 0; }
+        catch { return false; }
+    }
+
     public List<(int Id, string Name)> GetInputMicrophones()
     {
         var list = new List<(int, string)> { (-1, "System Default Microphone") };
