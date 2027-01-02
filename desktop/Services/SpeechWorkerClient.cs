@@ -82,13 +82,15 @@ public sealed class SpeechWorkerClient : IDisposable
         if (IsRunning) await SendAsync(new { cmd = "unload_model" }, TimeSpan.FromSeconds(20));
     }
 
-    public async Task<WakeResult> CheckWakeAsync(short[] pcm, IReadOnlyList<(string Text, string Lang)> phrases, int threads)
+    /// <param name="strict">The clip is the beginning of longer talk, where being surer matters more.</param>
+    public async Task<WakeResult> CheckWakeAsync(short[] pcm, IReadOnlyList<(string Text, string Lang)> phrases, bool strict, int threads)
     {
         var r = await SendAsync(new
         {
             cmd = "wake_check",
             pcmBase64 = ToBase64(pcm),
             phrases = phrases.Select(p => new { text = p.Text, lang = p.Lang }),
+            strict,
             threads,
         }, TimeSpan.FromMinutes(10));
         return new WakeResult(Flag(r, "heard"), Str(r, "phrase"), Num(r, "score") ?? 0, (int)(Num(r, "endMs") ?? 0), (int)(Num(r, "latencyMs") ?? 0));

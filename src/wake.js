@@ -48,9 +48,10 @@ export class WakeDetector {
   /**
    * @param {Float32Array} audio 16 kHz mono
    * @param {string[]} phrases
+   * @param {boolean} strict the clip is the beginning of longer talk, where the detector has to be surer
    * @returns {Promise<{ heard: boolean, phrase: string, score: number, endMs: number }>} endMs: where a command after it starts
    */
-  async check(audio, phrases) {
+  async check(audio, phrases, strict = false) {
     const wanted = this.known(phrases);
     const nothing = { heard: false, phrase: '', score: 0, endMs: 0 };
     if (!wanted.length || audio.length < RATE / 5) return nothing;
@@ -72,9 +73,7 @@ export class WakeDetector {
       for (const { index, phrase } of wanted) {
         // Two windows in a row: a single spike is usually a coincidence.
         const score = (s[index + 1] + Math.max(scores[i - 1]?.[index + 1] ?? 0, scores[i + 1]?.[index + 1] ?? 0)) / 2;
-        // "Hey Pilot" on its own, or with a short command, is almost always meant. In the middle of longer talk the
-        // detector has to be surer. A cut-off clip (the full 2.6 s) is the beginning of something longer.
-        const heard = score >= (audio.length >= OPENING ? this.#net.strict : this.#net.relaxed)[index];
+        const heard = score >= (strict ? this.#net.strict : this.#net.relaxed)[index];
         if (Number(heard) > Number(best.heard) || (heard === best.heard && score > best.score)) { best = { heard, phrase, score, endMs: 0 }; at = i; }
       }
     });

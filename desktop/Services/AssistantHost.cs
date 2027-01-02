@@ -415,7 +415,7 @@ public sealed class AssistantHost : IDisposable
         if (phrase.IsOpening)
         {
             _openingCheckedId = phrase.Id;
-            if (_wakeGate.ShouldCheck(phrase.Audio, Environment.TickCount64) && await HeardWakePhraseAsync(phrase.Audio))
+            if (_wakeGate.ShouldCheck(phrase.Audio, Environment.TickCount64) && await HeardWakePhraseAsync(phrase.Audio, strict: true))
             {
                 // Light up while the rest of the sentence is still being spoken.
                 Interlocked.Exchange(ref _wokenId, phrase.Id);
@@ -425,8 +425,11 @@ public sealed class AssistantHost : IDisposable
         }
 
         bool woken = _wokenId == phrase.Id;
-        if (!woken && _openingCheckedId != phrase.Id)
-            woken = _wakeGate.ShouldCheck(phrase.Audio, Environment.TickCount64) && await HeardWakePhraseAsync(phrase.Audio);
+        // "Hey Pilot" on its own or with a short command is almost always meant, so a brief phrase gets the easier test,
+        // even when its opening was already turned down as the start of something longer.
+        bool brief = phrase.Audio.DurationMs <= WakeGate.BriefMs;
+        if (!woken && (brief || _openingCheckedId != phrase.Id))
+            woken = _wakeGate.ShouldCheck(phrase.Audio, Environment.TickCount64) && await HeardWakePhraseAsync(phrase.Audio, strict: !brief);
         if (!woken) return;
 
         // "Hey Pilot, open Chrome": only the part after the wake phrase goes to recognition, so a badly heard name can
@@ -438,9 +441,9 @@ public sealed class AssistantHost : IDisposable
         if (!alone) await RecogniseAndActAsync(command, afterWake: !cut);
     }
 
-    private async Task<bool> HeardWakePhraseAsync(SpeechPhrase phrase)
+    private async Task<bool> HeardWakePhraseAsync(SpeechPhrase phrase, bool strict)
     {
-        var result = await Worker.CheckWakeAsync(WakeGate.Opening(phrase), WakePhrases(Config), Math.Min(2, Plan.RecognitionThreads));
+        var result = await Worker.CheckWakeAsync(WakeGate.Opening(phrase), WakePhrases(Config), strict, Math.Min(2, Plan.RecognitionThreads));
         RecognitionLog.Write($"wake check: {(result.Heard ? "yes" : "no")} \"{result.Phrase}\" {result.Score:0.00} {result.LatencyMs}ms");
         if (result.Heard) _wakeEndMs = result.EndMs;
         return result.Heard;

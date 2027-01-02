@@ -57,12 +57,12 @@ function decodePcm(base64) {
 }
 
 /** The trained phrases cost almost nothing to check. Whisper is only loaded for the user's own phrases. */
-async function checkWake(audio, phrases, threads) {
+async function checkWake(audio, phrases, strict, threads) {
   const startedAt = Date.now();
   detector ??= WakeDetector.load().catch((error) => { detector = null; throw error; });
   const trained = await detector;
   const known = new Set(trained.known(phrases.map((p) => p.text)).map((k) => k.phrase));
-  const result = await trained.check(audio, [...known]);
+  const result = await trained.check(audio, [...known], strict);
   const own = phrases.filter((p) => !known.has(p.text));
   if (!result.heard && own.length) return (await wakeModel(threads)).checkWake(audio, own);
   return { ...result, latencyMs: Date.now() - startedAt };
@@ -90,7 +90,7 @@ const recognition = {
     return {};
   },
   async wake_check(m) {
-    return checkWake(decodePcm(m.pcmBase64), m.phrases || [], threadsOf(m));
+    return checkWake(decodePcm(m.pcmBase64), m.phrases || [], Boolean(m.strict), threadsOf(m));
   },
   async transcribe(m) {
     const audio = decodePcm(m.pcmBase64);

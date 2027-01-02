@@ -37,10 +37,10 @@ public static class SelfTest
 
             var phrases = AssistantHost.WakePhrases(config);
             var (wake, wakeRate) = await worker.SpeakOfflineAsync("Hey pilot.", "am_michael", 1.0);
-            var yes = await worker.CheckWakeAsync(Resample(wake, wakeRate), phrases, 2);
+            var yes = await worker.CheckWakeAsync(Resample(wake, wakeRate), phrases, strict: false, 2);
             Check("wake phrase", yes.Heard, $"{yes.Phrase} {yes.Score:0.00} in {yes.LatencyMs} ms");
             var (talk, talkRate) = await worker.SpeakOfflineAsync("The weather was lovely last week.", "am_michael", 1.0);
-            var no = await worker.CheckWakeAsync(Resample(talk, talkRate), phrases, 2);
+            var no = await worker.CheckWakeAsync(Resample(talk, talkRate), phrases, strict: false, 2);
             Check("ignores ordinary talk", !no.Heard, $"{no.Phrase} {no.Score:0.00}");
             report.AppendLine($"worker memory: {worker.MemoryMb} MB");
         }

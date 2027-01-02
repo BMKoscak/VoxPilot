@@ -14,6 +14,9 @@ public sealed class WakeGate
     /// <summary>Audio passed to the wake check. Every wake phrase fits in this.</summary>
     public const int OpeningMs = 2600;
 
+    /// <summary>A wake phrase with a short command, including the silence that ends it.</summary>
+    public const int BriefMs = 3600;
+
     private const int MinVoicedMs = 250;
     private const int QuietBeforeMs = 350;
     private const int ShortPhraseMs = 2400;
