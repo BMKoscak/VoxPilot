@@ -6,7 +6,7 @@ on:
     inputs:
       models:
         description: Models to measure
-        default: whisper-base parakeet-v3
+        default: whisper-base
   push:
     paths: ["src/whisper.js", "src/wake.js", "src/wake/**", "src/worker.js", "scripts/eval-clips.js", "src/parakeet.js", "src/mel.js", "src/phonetic.js", "src/audio.js", "scripts/eval-voice.js", ".github/workflows/voice-eval.yml"]
 
@@ -34,8 +34,8 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 10.0.x
-      - name: Wake phrase
-        run: node scripts/eval-voice.js
+      - name: Wake phrase, and Parakeet without the help of Whisper
+        run: node scripts/eval-voice.js parakeet-v3
       - name: Spoken commands, from sound to action
         shell: pwsh
         run: |
@@ -52,4 +52,4 @@ jobs:
           dotnet run --project tests/VoxPilot.Tests -c Release -- --voice data/eval/talk whisper-base | Tee-Object out.txt
           Get-Content out.txt | Select-Object -Last 3 | ForEach-Object { "- $_" } >> $env:GITHUB_STEP_SUMMARY
         env:
-          MODELS: ${{ inputs.models || 'whisper-base parakeet-v3' }}
+          MODELS: ${{ inputs.models || 'whisper-base' }}

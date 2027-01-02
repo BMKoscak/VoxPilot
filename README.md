@@ -80,7 +80,7 @@ Every command works in English and Slovenian. VoxPilot hears which one you speak
 > [!NOTE]
 > The installer is not code-signed yet, so Windows SmartScreen may show "Windows protected your PC". Choose **More info**, then **Run anyway**. To check the download first, compare it with the SHA-256 file on the [release page](https://github.com/BMKoscak/VoxPilot/releases/latest).
 
-**Needs:** Windows 10 (1809 or newer) or Windows 11, 64-bit Intel or AMD, 4 GB of RAM (8 GB is better), about 450 MB of disk space.<br>
+**Needs:** Windows 10 (1809 or newer) or Windows 11, 64-bit Intel or AMD, 4 GB of RAM (8 GB is better), about 450 MB of disk space. While it listens it uses 600 MB to 1 GB of memory, and about 300 MB while it waits.<br>
 **Updating from version 3?** Run the new installer. Your nicknames, macros and settings are kept.
 
 ## Made for laptops
@@ -89,7 +89,7 @@ Version 4 was rebuilt around what goes wrong on laptops.
 
 | Problem | What VoxPilot 4 does |
 |:--|:--|
-| **Heat and battery** | While it waits, full speech recognition does not run at all. Sound wakes a detector of about 3 MB that needs a few hundredths of a second. |
+| **Heat and battery** | While it waits, full speech recognition does not run at all. Sound wakes a 3 MB detector that is done in under a tenth of a second. |
 | **Different hardware** | Looks at memory, processor, charger and battery saver, and picks threads, animations and voice to match. Changes along when you unplug. |
 | **Sleep and docking** | Comes back by itself after sleep, after docking, and when a headset connects or disconnects. |
 | **Built-in microphones** | Follows fan noise and adjusts. Can keep Bluetooth headphones in music quality by using the laptop microphone. |
@@ -105,7 +105,19 @@ Version 4 was rebuilt around what goes wrong on laptops.
 | Whisper Small | 250 MB | Better accuracy on a faster processor |
 | NVIDIA Parakeet v3 | 670 MB | Longer dictation with punctuation in 25 European languages, needs 12 GB of RAM |
 
-<!-- measurements -->
+### How well does it hear?
+
+Measured with synthetic voices over simulated fan noise, including fast speech and a Slovenian accent in English:
+
+| | Result |
+|:--|:--|
+| Hears "Hey Pilot" or "Zbudi se" | about 9 times out of 10 |
+| Wakes up by mistake | 8 of 200 ordinary sentences, mostly look-alikes such as "Zgodi se" |
+| English commands do the right thing | 99% (142 of 144) |
+| Slovenian commands do the right thing | 91% (87 of 96) |
+| Time to understand a short command | about 0.7 s on two processor cores |
+
+These are tests, not promises. There is only one free Slovenian test voice, the corrections were tuned with it, and real rooms and microphones differ. You can [repeat the test](#for-developers).
 
 ## Privacy
 
@@ -187,11 +199,13 @@ dotnet run --project desktop                 # start the app
 
 npm test                                     # speech worker tests
 dotnet run --project tests/VoxPilot.Tests    # command and app logic tests
-node scripts/eval-voice.js                   # measure recognition and the wake phrase
+node scripts/eval-voice.js                   # measure the wake phrase
+node scripts/eval-voice.js --clips data/eval/commands
+dotnet run --project tests/VoxPilot.Tests -- --voice data/eval/commands   # measure spoken commands
 scripts\build-release.ps1                    # build dist\VoxPilot-Setup.exe
 ```
 
-Every push is built on Windows. The build renders every window, installs VoxPilot on a clean machine and runs a self-test. The screenshots above come from that build. [Bug reports and pull requests](https://github.com/BMKoscak/VoxPilot/issues) are welcome.
+Every push is built on Windows. The build renders every window, installs VoxPilot without .NET or Node.js present, runs a self-test with real speech, and tries an update from version 3. The screenshots above come from that build. [Bug reports and pull requests](https://github.com/BMKoscak/VoxPilot/issues) are welcome.
 
 ## Credits
 

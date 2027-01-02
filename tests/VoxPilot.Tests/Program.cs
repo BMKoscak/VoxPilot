@@ -60,6 +60,15 @@ foreach (var (say, expect) in commands)
     Check($"command \"{say}\"", d.Handled && os.Last == expect, $"expected \"{expect}\", got \"{string.Join(" | ", os.Calls)}\" ({d.ActionCategory}: {d.StatusFeedback})");
 }
 
+foreach (string heard in new[] { "Od pribeli inica.", "Od pribele inica.", "Od pribiležnica.", "Od pribelenica.", "Od pribeležnicu.", "Po tribe ležnica.", "Od pribelejnice." })
+    Equal($"torn apart \"{heard}\"", "launch Notepad", Say(heard).Os.Last);
+foreach (string heard in new[] { "Odprinol zaviše.", "Oprim nav za vihem.", "Odpri Odpri nov zavihe.", "Od pri nozu vih.", "Odpri na uza viheb." })
+    Equal($"torn apart \"{heard}\"", "key new_tab", Say(heard).Os.Last);
+foreach (string heard in new[] { "Pokažište vylke.", "Pokazžište Vilke.", "Pokazis te Vilke." })
+    Equal($"torn apart \"{heard}\"", OverlayRequest.ShowNumbers, Say(heard).Decision.OverlayChange);
+foreach (string other in new[] { "Pokaži novi link", "Odpri nove zapiske", "Odpri novo okno", "Pokaži vreme", "Od prijatelja belo vino" })
+    Check($"not torn apart \"{other}\"", Say(other).Os.Last is not ("key new_tab" or "launch Notepad") && Say(other).Decision.OverlayChange != OverlayRequest.ShowNumbers, Say(other).Os.Last);
+
 // Everything listed under "What you can say" must work in both languages.
 foreach (var c in CommandCatalog.All)
     foreach (string say in new[] { c.English, c.Slovenian })

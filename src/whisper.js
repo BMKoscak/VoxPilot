@@ -15,6 +15,7 @@ export const WAKE_LIMITS = { similarity: 0.78, weakSimilarity: 0.5, minScore: -1
 
 /** Spoken English leads by 3.7 or more on the test set; Slovenian taken for English by at most 2.6. */
 const UNSURE_LEAD = 3.2;
+const REPEATED_PROMPT = -0.55;
 
 export class Whisper {
   #asr; #ids; #clip = null;
@@ -153,10 +154,10 @@ export class Whisper {
 
     const encoded = await this.#encode(pcm);
     const { language: detected, runnerUp, lead, noSpeech } = await this.#detect(encoded.encoder, codes, { ...options, preferred: fixed });
-    const decode = (lang) => this.#decode(encoded, lang, {
+    const decode = (lang, promptMode = options.promptMode ?? 'lang') => this.#decode(encoded, lang, {
       task: options.translateToEnglish ? this.#ids.translate : this.#ids.transcribe,
       // Typical commands as "previous text" steer Whisper towards command words ("zavihek", not "za vijek").
-      prompt: buildPrompt(options.promptMode ?? 'lang', lang, auto),
+      prompt: buildPrompt(promptMode, lang, auto),
       // About 3 words a second and up to 4 tokens per Slovenian word.
       maxTokens: Math.min(160, Math.max(24, Math.round(cleaned.durationSec * 14) + 16)),
     });
@@ -168,6 +169,9 @@ export class Whisper {
       const other = await decode(runnerUp);
       if (other.confidence > confidence) { language = runnerUp; raw = other.text; confidence = other.confidence; }
     }
+    // Out of unclear talk Whisper sometimes just repeats an example from the prompt, and that would be run as a command.
+    // It is unsure when it does ("Hej, kako si kaj" became "Open Chrome" at -0.85; spoken, that is -0.03 to -0.4).
+    if (confidence < REPEATED_PROMPT && repeatsPrompt(raw, language)) ({ text: raw, confidence } = await decode(language, 'none'));
     this.#clip = { encoder: encoded.encoder, language, text: raw, at: Date.now() };
 
     let text = cleanWhisperHallucinations(raw);
@@ -282,6 +286,12 @@ function buildPrompt(mode, lang, autoCodes) {
     return [...new Set([lang, ...autoCodes])].map((c) => COMMAND_PROMPTS[c]).filter(Boolean).join(' ');
   }
   return COMMAND_PROMPTS[lang] || '';
+}
+
+function repeatsPrompt(text, lang) {
+  const plain = (s) => s.toLowerCase().replace(/[^\p{L}\p{N} ]/gu, '').trim();
+  const said = plain(text);
+  return said !== '' && (COMMAND_PROMPTS[lang] || '').split(/[.?!]/).some((phrase) => plain(phrase).startsWith(said));
 }
 
 /**

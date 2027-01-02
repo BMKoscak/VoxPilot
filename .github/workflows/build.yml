@@ -8,7 +8,7 @@ on:
   workflow_call:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: build-${{ github.ref }}
@@ -51,17 +51,6 @@ jobs:
         with:
           name: screenshots
           path: screenshots
-
-      - name: TEMPORARY - screenshots on a branch
-        if: always() && github.ref == 'refs/heads/v4'
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory screenshots -Force | Out-Null
-          cd screenshots
-          git init -q; git add -A
-          git -c user.name=ci -c user.email=ci@localhost commit -qm "Screenshots of ${{ github.sha }}" --allow-empty
-          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" HEAD:refs/heads/ci-screenshots
-          exit 0
 
       - name: Build the installer
         shell: pwsh

@@ -438,6 +438,17 @@ public static class CommandCanonicalizer
         (new Regex(@"\b(?:tretio|tretju|trečjo|tretjo)\b", RegexOptions.Compiled), "tretjo"),
     };
 
+    /// <summary>
+    /// Commands that Whisper tears apart in a new way every time ("Od pribelejnice", "Po tribe ležnica", "Pokazžište
+    /// vylke", "Odprinol zaviše"), recognised by their skeleton with the spaces taken out.
+    /// </summary>
+    private static readonly (Regex re, string fix)[] TornApart =
+    {
+        (new Regex(@"^(?:od|pod|po|o)[pt]{0,2}ri?e?b[ei]l[a-zčšž]*n(?:ic|jic)[a-z]*$", RegexOptions.Compiled), "odpri beležnico"),
+        (new Regex(@"^poka[zžs]+[išsj]{0,4}(?:t[eyi])?v[iyj]+[a-zšž]*l[a-z]*$", RegexOptions.Compiled), "pokaži številke"),
+        (new Regex(@"^(?:odpri|od|o)?od?pri[mn]?n[oa][a-zž]?z[aouv]*v?i[hšjk]?[a-z]{0,2}$", RegexOptions.Compiled), "odpri nov zavihek"),
+    };
+
     /// <summary>Question words misheard at the start of a sentence ("Poliko je ura?"). Safe on any text.</summary>
     public static string FixQuestionSlips(string norm)
     {
@@ -448,6 +459,12 @@ public static class CommandCanonicalizer
 
     private static string FixSlips(string s)
     {
+        if (s.Length is >= 10 and <= 30 && s.Count(c => c == ' ') is >= 1 and <= 4)
+        {
+            string joined = s.Replace(" ", "");
+            foreach (var (re, fix) in TornApart)
+                if (re.IsMatch(joined)) return fix;
+        }
         s = Regex.Replace(s, @"^(?:pokażište|pokaziste|pokažište|pokazište)\s+(?:viltke|vilke|številke|stevilke)$", "pokaži številke");
         s = Regex.Replace(s, @"^(?:odprj|odpri)\s+(?:belježnico|beljeznico|beležnico|beleznico)$", "odpri beležnico");
         s = Regex.Replace(s, @"^(?:naridi|naredi)\s+(?:posnetek|postnitek)\s+(?:za\s+slona|zaslona)$", "naredi posnetek zaslona");
