@@ -68,5 +68,5 @@ if (-not $iscc) { throw 'Inno Setup 6 was not found. Install it with: winget ins
 Invoke-Checked 'Inno Setup' { & $iscc /Qp "/DAppVersion=$version" "/DStageDir=$stage" "$root\installer\VoxPilot.iss" }
 $setup = Get-Item "$root\dist\VoxPilot-Setup.exe"
 $hash = (Get-FileHash $setup -Algorithm SHA256).Hash.ToLowerInvariant()
-Set-Content "$root\dist\VoxPilot-Setup.exe.sha256" "$hash  VoxPilot-Setup.exe"
+Set-Content "$root\dist\VoxPilot-Setup.exe.sha256" "$hash  VoxPilot-Setup.exe`n" -NoNewline # sha256sum does not accept Windows line ends
 Write-Host "Built $($setup.FullName), $([math]::Round($setup.Length / 1MB)) MB, SHA-256 $hash"
