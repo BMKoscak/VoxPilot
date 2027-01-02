@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import './paths.js';
+import { whenUnlocked } from './session.js';
 
 const KOKORO = 'onnx-community/Kokoro-82M-v1.0-ONNX';
 
@@ -43,7 +44,7 @@ export async function speakOffline(text, voiceId, speed) {
   if (recent.has(key)) return recent.get(key);
 
   kokoro ??= import('kokoro-js')
-    .then(({ KokoroTTS }) => KokoroTTS.from_pretrained(KOKORO, { dtype: 'q8', device: 'cpu' }))
+    .then(({ KokoroTTS }) => whenUnlocked(() => KokoroTTS.from_pretrained(KOKORO, { dtype: 'q8', device: 'cpu' })))
     .catch((error) => { kokoro = null; throw error; });
   const tts = await kokoro;
   const audio = await tts.generate(clean, { voice: tts.voices?.[voiceId] ? voiceId : 'af_heart', speed: pace });

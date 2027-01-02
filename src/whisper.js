@@ -2,7 +2,7 @@ import { pipeline, LogitsProcessor, Tensor, cat } from '@huggingface/transformer
 import './paths.js';
 import { preprocessPcm16k } from './audio.js';
 import { openingSimilarity } from './phonetic.js';
-import { sessionOptions } from './session.js';
+import { sessionOptions, whenUnlocked } from './session.js';
 
 export const WHISPER_MODELS = {
   'whisper-tiny': 'Xenova/whisper-tiny',
@@ -44,11 +44,11 @@ export class Whisper {
   static async load(modelId, threads, onStatus = () => {}) {
     const repo = WHISPER_MODELS[modelId];
     if (!repo) throw new Error(`Unknown speech model "${modelId}".`);
-    const create = (options) => pipeline('automatic-speech-recognition', repo, {
+    const create = (options) => whenUnlocked(() => pipeline('automatic-speech-recognition', repo, {
       dtype: 'q8',
       session_options: sessionOptions(threads),
       ...options,
-    });
+    }));
     onStatus('loading', 0);
     try { return new Whisper(await create({ local_files_only: true })); }
     catch { /* not on this computer yet */ }

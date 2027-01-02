@@ -4,7 +4,7 @@ import ort from 'onnxruntime-node';
 import { MODELS_DIR } from './paths.js';
 import { downloadFile } from './download.js';
 import { nemoFeatures } from './mel.js';
-import { sessionOptions } from './session.js';
+import { sessionOptions, whenUnlocked } from './session.js';
 
 const REPO = 'https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/resolve/main';
 const FOLDER = path.join(MODELS_DIR, 'parakeet-tdt-0.6b-v3');
@@ -39,9 +39,9 @@ export class Parakeet {
     const model = new Parakeet();
     model.#vocab = parseVocabulary(await fs.readFile(path.join(FOLDER, 'vocab.txt'), 'utf8'));
     model.#blank = model.#vocab.indexOf('<blk>');
-    model.#encoder = await ort.InferenceSession.create(path.join(FOLDER, 'encoder-model.int8.onnx'), options);
+    model.#encoder = await whenUnlocked(() => ort.InferenceSession.create(path.join(FOLDER, 'encoder-model.int8.onnx'), options));
     // One tiny step per 80 ms of audio: more threads only add overhead.
-    model.#decoder = await ort.InferenceSession.create(path.join(FOLDER, 'decoder_joint-model.int8.onnx'), { ...options, intraOpNumThreads: 1 });
+    model.#decoder = await whenUnlocked(() => ort.InferenceSession.create(path.join(FOLDER, 'decoder_joint-model.int8.onnx'), { ...options, intraOpNumThreads: 1 }));
     return model;
   }
 
