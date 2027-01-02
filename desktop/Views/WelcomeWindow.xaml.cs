@@ -27,7 +27,7 @@ public partial class WelcomeWindow : Window
         var mine = host.Config.EffectiveAutoLanguages;
         foreach (var (code, name) in SpeechPage.Languages.OrderByDescending(l => mine.Contains(l.Code)).Take(12))
         {
-            var check = new CheckBox { Content = name, Tag = code, IsChecked = mine.Contains(code), Margin = new Thickness(0, 4, 20, 4), FontSize = 14 };
+            var check = new CheckBox { Content = name, Tag = code, IsChecked = mine.Contains(code), Margin = new Thickness(0, 5, 0, 5) };
             check.SetResourceReference(ForegroundProperty, "Text");
             LanguageChecks.Children.Add(check);
         }
@@ -101,10 +101,10 @@ public partial class WelcomeWindow : Window
     private void PrepareTryStep()
     {
         bool key = _host.Config.ListenMode == ListenMode.PushToTalk;
-        string wake = AssistantHost.WakePhrases(_host.Config).FirstOrDefault(p => p.Lang == UiText.Language).Text ?? AssistantHost.WakePhrases(_host.Config)[0].Text;
-        TryTitle.Text = key ? string.Format(UiText.T("Press {0}"), _host.Config.ListenHotkey) : string.Format(UiText.T("Say “{0}”"), char.ToUpper(wake[0]) + wake[1..]);
+        string wake = AssistantHost.PreferredWakePhrase(_host.Config);
+        TryTitle.Text = key ? string.Format(UiText.T("Press {0}"), _host.Config.ListenHotkey) : string.Format(UiText.T("Say “{0}”"), wake);
         Ideas.ItemsSource = UiText.Language == "sl"
-            ? new[] { "“Odpri kalkulator”", "“Koliko je ura?”", "“Pokaži številke”" }
+            ? new[] { "»Odpri kalkulator«", "»Koliko je ura?«", "»Pokaži številke«" }
             : new[] { "“Open calculator”", "“What time is it?”", "“Show numbers”" };
         _host.SetListenMode(_host.Config.ListenMode);
         OnView(_host.View);
@@ -135,7 +135,7 @@ public partial class WelcomeWindow : Window
             AssistantPhase.Problem => UiText.T("Needs your attention"),
             _ => UiText.T("Waiting for you"),
         };
-        TryHeard.Text = view.Heard.Length > 0 ? $"“{view.Heard}” · {UiText.Status(view.Message)}" : UiText.Status(view.Message);
+        TryHeard.Text = view.Heard.Length > 0 ? $"{UiText.Quote(view.Heard)} · {UiText.Status(view.Message)}" : UiText.Status(view.Message);
     });
 
     private void Mic_Changed(object sender, SelectionChangedEventArgs e)

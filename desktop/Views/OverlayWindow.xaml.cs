@@ -64,8 +64,8 @@ public partial class OverlayWindow : Window
             tag.SetResourceReference(Border.BackgroundProperty, "Accent");
             tag.SetResourceReference(Border.BorderBrushProperty, "OnAccent");
             ((TextBlock)tag.Child).SetResourceReference(TextBlock.ForegroundProperty, "OnAccent");
-            Canvas.SetLeft(tag, Math.Clamp(x - 6, 2, Math.Max(2, width - 34)));
-            Canvas.SetTop(tag, Math.Clamp(y - 6, 2, Math.Max(2, height - 22)));
+            Canvas.SetLeft(tag, Math.Clamp(x - 10, 2, Math.Max(2, width - 34)));
+            Canvas.SetTop(tag, Math.Clamp(y - 10, 2, Math.Max(2, height - 22)));
             layer.Children.Add(tag);
         }
     }

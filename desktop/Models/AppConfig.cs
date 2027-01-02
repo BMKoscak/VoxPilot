@@ -203,42 +203,42 @@ public class AppConfig
     {
         new VoicePersona
         {
-            Id = "heart", Name = "Heart — Warm & Expressive", Subtitle = "Kokoro Human Voice • US Woman",
+            Id = "heart", Name = "Heart", Subtitle = "Warm · American, female",
             BuiltIn = true, Engine = "kokoro", KokoroVoiceId = "af_heart", Speed = 1.03, Volume = 96
         },
         new VoicePersona
         {
-            Id = "michael", Name = "Michael — Friendly & Grounded", Subtitle = "Kokoro Human Voice • US Man",
+            Id = "michael", Name = "Michael", Subtitle = "Friendly · American, male",
             BuiltIn = true, Engine = "kokoro", KokoroVoiceId = "am_michael", Speed = 1.02, Volume = 96
         },
         new VoicePersona
         {
-            Id = "bella", Name = "Bella — Smooth Conversational", Subtitle = "Kokoro Human Voice • US Woman",
+            Id = "bella", Name = "Bella", Subtitle = "Smooth · American, female",
             BuiltIn = true, Engine = "kokoro", KokoroVoiceId = "af_bella", Speed = 1.04, Volume = 95
         },
         new VoicePersona
         {
-            Id = "liam", Name = "Liam — Clear & Modern", Subtitle = "Kokoro Human Voice • US Man",
+            Id = "liam", Name = "Liam", Subtitle = "Clear · American, male",
             BuiltIn = true, Engine = "kokoro", KokoroVoiceId = "am_liam", Speed = 1.04, Volume = 95
         },
         new VoicePersona
         {
-            Id = "nicole", Name = "Nicole — Calm & Soft-Spoken", Subtitle = "Kokoro Human Voice • US Woman",
+            Id = "nicole", Name = "Nicole", Subtitle = "Calm · American, female",
             BuiltIn = true, Engine = "kokoro", KokoroVoiceId = "af_nicole", Speed = 1.00, Volume = 94
         },
         new VoicePersona
         {
-            Id = "emma", Name = "Emma — Articulate British", Subtitle = "Kokoro Human Voice • UK Woman",
+            Id = "emma", Name = "Emma", Subtitle = "Articulate · British, female",
             BuiltIn = true, Engine = "kokoro", KokoroVoiceId = "bf_emma", Speed = 1.02, Volume = 95
         },
         new VoicePersona
         {
-            Id = "george", Name = "George — Refined British", Subtitle = "Kokoro Human Voice • UK Man",
+            Id = "george", Name = "George", Subtitle = "Refined · British, male",
             BuiltIn = true, Engine = "kokoro", KokoroVoiceId = "bm_george", Speed = 1.01, Volume = 96
         },
         new VoicePersona
         {
-            Id = "puck", Name = "Puck — Upbeat & Dynamic", Subtitle = "Kokoro Human Voice • US Man",
+            Id = "puck", Name = "Puck", Subtitle = "Upbeat · American, male",
             BuiltIn = true, Engine = "kokoro", KokoroVoiceId = "am_puck", Speed = 1.06, Volume = 95
         }
     };

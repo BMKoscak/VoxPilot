@@ -28,7 +28,7 @@ public partial class CommandsPage : UserControl, ISettingsPage
 
         Groups.ItemsSource = CommandCatalog.All.Where(Matches).GroupBy(c => c.Group)
             .Select(g => new Group(UiText.T(g.Key), g.Select(c => new Item(
-                _slovenian ? $"“{c.Slovenian}”  ·  “{c.English}”" : $"“{c.English}”", UiText.T(c.Does))).ToList()))
+                _slovenian ? $"»{c.Slovenian}«  ·  “{c.English}”" : UiText.Quote(c.English), UiText.T(c.Does))).ToList()))
             .ToList();
     }
 }

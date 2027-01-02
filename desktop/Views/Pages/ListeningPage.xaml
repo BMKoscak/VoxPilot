@@ -3,7 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:v="clr-namespace:VoxPilot.Views">
     <StackPanel>
-        <TextBlock Style="{StaticResource Title}" Text="{v:T 'Listening'}" />
+        <TextBlock Style="{StaticResource Title}" Text="{v:T 'Listening|page'}" />
 
         <RadioButton x:Name="ModeWake" Style="{StaticResource ChoiceCard}" GroupName="Mode" Checked="Mode_Checked"
                      Content="{v:T 'Wake phrase'}" Tag="{v:T 'Sleeps until you say the wake phrase. Uses little power.'}" />

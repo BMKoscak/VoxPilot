@@ -169,7 +169,7 @@ public static class Screenshots
         }
         Walk(root);
         var layer = new Canvas { Width = root.ActualWidth, Height = root.ActualHeight };
-        OverlayWindow.DrawNumbers(layer, spots.Where(p => p.Y < root.ActualHeight - 20).OrderBy(p => p.Y).ThenBy(p => p.X).Select((p, i) => (i + 1, p.X + 4, p.Y + 4)), root.ActualWidth, root.ActualHeight);
+        OverlayWindow.DrawNumbers(layer, spots.Where(p => p.Y < root.ActualHeight - 20).OrderBy(p => p.Y).ThenBy(p => p.X).Select((p, i) => (i + 1, p.X, p.Y)), root.ActualWidth, root.ActualHeight);
         layer.Measure(new Size(layer.Width, layer.Height));
         layer.Arrange(new Rect(0, 0, layer.Width, layer.Height));
         layer.UpdateLayout();

@@ -17,8 +17,11 @@ public static partial class UiText
 
     public static string T(string english) => T(english, Language);
 
+    /// <summary>"Listening|page": the part after the bar only tells two meanings of the same English word apart.</summary>
     public static string T(string english, string? language) =>
-        language == "sl" && Slovenian.TryGetValue(english, out string? text) ? text : english;
+        language == "sl" && Slovenian.TryGetValue(english, out string? text) ? text : english.Split('|')[0];
+
+    public static string Quote(string text) => Language == "sl" ? $"»{text}«" : $"“{text}”";
 
     /// <summary>Translates a result such as "Opened Chrome", including the part that changes.</summary>
     public static string Status(string english) => Status(english, Language);

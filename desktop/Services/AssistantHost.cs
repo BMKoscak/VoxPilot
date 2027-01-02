@@ -455,6 +455,14 @@ public sealed class AssistantHost : IDisposable
         return phrases.Select(p => (p.Trim(), SpeechText.GuessEnglishOrSlovenian(p) ?? other)).ToList();
     }
 
+    /// <summary>The wake phrase to show, in the language of the interface: "Hey Pilot" or "Zbudi se".</summary>
+    public static string PreferredWakePhrase(AppConfig config)
+    {
+        var phrases = WakePhrases(config);
+        string phrase = phrases.FirstOrDefault(p => p.Lang == UiText.Language).Text ?? phrases[0].Text;
+        return phrase.Equals("hey pilot", StringComparison.OrdinalIgnoreCase) ? "Hey Pilot" : char.ToUpper(phrase[0]) + phrase[1..];
+    }
+
     private async Task RecogniseAndActAsync(SpeechPhrase audio, bool afterWake)
     {
         var clock = Stopwatch.StartNew();

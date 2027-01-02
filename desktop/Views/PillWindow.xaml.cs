@@ -294,17 +294,8 @@ public partial class PillWindow : Window
     }
 
     private string WakeHint() => _host.Config.ListenMode == ListenMode.WakePhrase
-        ? $"“{Capitalize(PreferredWakePhrase())}”"
+        ? string.Format(UiText.T("Say “{0}”"), AssistantHost.PreferredWakePhrase(_host.Config))
         : _host.Config.ListenHotkey;
-
-    private string PreferredWakePhrase()
-    {
-        var phrases = AssistantHost.WakePhrases(_host.Config);
-        string lang = UiText.Language;
-        return phrases.FirstOrDefault(p => p.Lang == lang).Text ?? phrases[0].Text;
-    }
-
-    private static string Capitalize(string s) => s.Length == 0 ? s : char.ToUpper(s[0]) + s[1..];
 
     private void Render(bool animate)
     {
@@ -315,14 +306,14 @@ public partial class PillWindow : Window
         var (glyph, badge, ink, headline) = v.Phase switch
         {
             AssistantPhase.Preparing => ("\uE896", "SubtleHover", "Text", message.Length > 0 ? message : UiText.T("Starting")),
-            AssistantPhase.Sleeping => ("\uE720", "SubtleHover", "Text2", hover ? UiText.T("Sleeping") : WakeHint()),
+            AssistantPhase.Sleeping => ("\uE720", "SubtleHover", "Text2", hover ? WakeHint() : "VoxPilot"),
             AssistantPhase.MicOff => ("\uF781", "SubtleHover", "Text2", hover ? UiText.T("Microphone off") : _host.Config.ListenMode == ListenMode.PushToTalk && !_host.Muted ? _host.Config.ListenHotkey : UiText.T("Microphone off")),
             AssistantPhase.Listening => ("", "Accent", "OnAccent", _host.Config.ContextMode == ContextMode.DictationOnly ? UiText.T("Dictating") : UiText.T("Listening")),
             AssistantPhase.Hearing => ("", "Accent", "OnAccent", _host.Config.ContextMode == ContextMode.DictationOnly ? UiText.T("Dictating") : UiText.T("Listening")),
-            AssistantPhase.Working => ("", "Accent", "OnAccent", v.Heard.Length > 0 ? $"“{v.Heard}”" : UiText.T("One moment")),
-            AssistantPhase.Done => ("\uE73E", "Good", "OnStatus", v.Heard.Length > 0 ? $"“{v.Heard}”" : message),
-            AssistantPhase.NotUnderstood => ("\uE9CE", "Warn", "OnStatus", v.Heard.Length > 0 ? $"“{v.Heard}”" : message),
-            _ => ("\uE7BA", "Warn", "OnStatus", v.Heard.Length > 0 ? $"“{v.Heard}”" : UiText.T("Needs your attention")),
+            AssistantPhase.Working => ("", "Accent", "OnAccent", v.Heard.Length > 0 ? UiText.Quote(v.Heard) : UiText.T("One moment")),
+            AssistantPhase.Done => ("\uE73E", "Good", "OnStatus", v.Heard.Length > 0 ? UiText.Quote(v.Heard) : message),
+            AssistantPhase.NotUnderstood => ("\uE9CE", "Warn", "OnStatus", v.Heard.Length > 0 ? UiText.Quote(v.Heard) : message),
+            _ => ("\uE7BA", "Warn", "OnStatus", v.Heard.Length > 0 ? UiText.Quote(v.Heard) : UiText.T("Needs your attention")),
         };
 
         Glyph.Text = glyph;
@@ -346,7 +337,7 @@ public partial class PillWindow : Window
         bool detail = v.Phase is AssistantPhase.Done or AssistantPhase.NotUnderstood or AssistantPhase.Problem && message.Length > 0 && headline != message
                       || v.Phase == AssistantPhase.Preparing && v.Percent > 0;
         string hint = v.Phase == AssistantPhase.NotUnderstood && v.Heard.Length > 0 ? " " + UiText.T("Try “Open Chrome” or “Show numbers”.") : "";
-        Message.Text = v.Phase == AssistantPhase.Preparing ? $"{v.Percent}%" : message + hint;
+        Message.Text = v.Phase == AssistantPhase.Preparing ? $"{v.Percent}%" : hint.Length > 0 ? message.TrimEnd('.') + "." + hint : message;
         Progress.Visibility = v.Phase == AssistantPhase.Preparing && v.Percent > 0 ? Visibility.Visible : Visibility.Collapsed;
         Progress.Value = v.Percent;
         UndoButton.Visibility = v.CanUndo && v.Phase == AssistantPhase.Done ? Visibility.Visible : Visibility.Collapsed;
@@ -362,6 +353,7 @@ public partial class PillWindow : Window
     private void Resize(bool expanded, bool animate)
     {
         double max = Math.Min(MaxTextWidth, Width - 2 * StageMargin);
+        UpdateLayout(); // changes deep inside (the sound bars, the message) only count after a layout pass
         Inner.Measure(new Size(max, double.PositiveInfinity));
         double width = Math.Clamp(Math.Ceiling(Inner.DesiredSize.Width) + 4, expanded ? 320 : 96, max);
         Inner.Measure(new Size(width, double.PositiveInfinity));

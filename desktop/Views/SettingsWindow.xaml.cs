@@ -35,7 +35,12 @@ public partial class SettingsWindow : Window
         Height = Math.Min(Height, work.Height - 40);
 
         SourceInitialized += (_, _) => ThemeService.ApplyTitleBar(this);
-        SizeChanged += (_, _) => NavColumn.Width = new GridLength(ActualWidth < CompactWidth ? 60 : 236);
+        SizeChanged += (_, _) =>
+        {
+            bool compact = ActualWidth < CompactWidth;
+            NavColumn.Width = new GridLength(compact ? 60 : 236);
+            Nav.Tag = compact ? "Compact" : null; // icons only, see NavItem
+        };
         Closed += (_, _) => _current?.OnHidden();
     }
 

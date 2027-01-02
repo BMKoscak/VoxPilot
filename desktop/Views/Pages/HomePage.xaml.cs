@@ -77,8 +77,7 @@ public partial class HomePage : UserControl, ISettingsPage
     private void RefreshState()
     {
         bool awake = _host.State == ListeningState.Listening;
-        string wake = AssistantHost.WakePhrases(_host.Config).FirstOrDefault(p => p.Lang == UiText.Language).Text
-                      ?? AssistantHost.WakePhrases(_host.Config)[0].Text;
+        string wake = AssistantHost.PreferredWakePhrase(_host.Config);
         (StateTitle.Text, StateHint.Text) = _host.State switch
         {
             _ when _host.View.Phase == AssistantPhase.Problem => (UiText.T("Needs your attention"), UiText.Status(_host.View.Message)),
@@ -106,7 +105,7 @@ public partial class HomePage : UserControl, ISettingsPage
             PowerTier.Balanced => UiText.T("saving power"),
             _ => UiText.T("saving as much as possible"),
         };
-        PowerRow.Hint = $"{source} · {tier} · {string.Format(UiText.T("{0} processor threads"), _host.Plan.RecognitionThreads)}";
+        PowerRow.Hint = $"{source} · {tier}";
         ModelRow.Hint = SpeechPage.ModelName(_host.Config.ModelId);
         var (total, free, _, app) = _host.Os.GetMemoryTelemetry();
         MemoryRow.Hint = string.Format(UiText.T("VoxPilot uses {0} MB. {1:0.0} of {2:0.0} GB free."), app + _host.Worker.MemoryMb, free / 1024.0, total / 1024.0);

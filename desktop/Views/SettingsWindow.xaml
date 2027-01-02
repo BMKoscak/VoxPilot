@@ -15,7 +15,7 @@
             <StackPanel x:Name="Nav" Margin="8,8,4,8" KeyboardNavigation.DirectionalNavigation="Cycle">
                 <RadioButton x:Name="NavHome" Style="{StaticResource NavItem}" Tag="&#xE80F;" Content="{v:T 'Home'}" ToolTip="{v:T 'Home'}" Checked="Nav_Checked" />
                 <RadioButton x:Name="NavCommands" Style="{StaticResource NavItem}" Tag="&#xE8BD;" Content="{v:T 'What you can say'}" ToolTip="{v:T 'What you can say'}" Checked="Nav_Checked" />
-                <RadioButton x:Name="NavListening" Style="{StaticResource NavItem}" Tag="&#xE720;" Content="{v:T 'Listening'}" ToolTip="{v:T 'Listening'}" Checked="Nav_Checked" />
+                <RadioButton x:Name="NavListening" Style="{StaticResource NavItem}" Tag="&#xE720;" Content="{v:T 'Listening|page'}" ToolTip="{v:T 'Listening|page'}" Checked="Nav_Checked" />
                 <RadioButton x:Name="NavSpeech" Style="{StaticResource NavItem}" Tag="&#xE774;" Content="{v:T 'Language and accuracy'}" ToolTip="{v:T 'Language and accuracy'}" Checked="Nav_Checked" />
                 <RadioButton x:Name="NavReplies" Style="{StaticResource NavItem}" Tag="&#xE767;" Content="{v:T 'Voice replies'}" ToolTip="{v:T 'Voice replies'}" Checked="Nav_Checked" />
                 <RadioButton x:Name="NavApps" Style="{StaticResource NavItem}" Tag="&#xE71D;" Content="{v:T 'Apps and nicknames'}" ToolTip="{v:T 'Apps and nicknames'}" Checked="Nav_Checked" />

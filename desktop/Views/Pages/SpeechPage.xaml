@@ -12,7 +12,7 @@
             <StackPanel>
                 <TextBlock Style="{StaticResource Body}" Text="{v:T 'Languages to choose from'}" />
                 <TextBlock Style="{StaticResource Caption}" Text="{v:T 'Tick only the ones you really use. Fewer languages means fewer mix-ups.'}" Margin="0,1,0,8" />
-                <WrapPanel x:Name="LanguageChecks" />
+                <WrapPanel x:Name="LanguageChecks" ItemWidth="124" />
             </StackPanel>
         </Border>
         <v:SettingRow Icon="&#xE8C1;" Title="{v:T 'Translate what I say into English'}" Hint="{v:T 'For dictating English text in another language. Whisper models only.'}">

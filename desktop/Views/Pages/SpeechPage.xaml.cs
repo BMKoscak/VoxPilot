@@ -48,7 +48,7 @@ public partial class SpeechPage : UserControl, ISettingsPage
 
         foreach (var (code, name) in Languages)
         {
-            var check = new CheckBox { Content = name, Tag = code, IsChecked = config.EffectiveAutoLanguages.Contains(code), Margin = new Thickness(0, 4, 18, 4) };
+            var check = new CheckBox { Content = name, Tag = code, IsChecked = config.EffectiveAutoLanguages.Contains(code), Margin = new Thickness(0, 5, 0, 5) };
             check.SetResourceReference(ForegroundProperty, "Text");
             check.Click += LanguageCheck_Click;
             LanguageChecks.Children.Add(check);

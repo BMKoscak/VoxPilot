@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:v="clr-namespace:VoxPilot.Views"
         Title="VoxPilot" Icon="pack://application:,,,/Assets/voxpilot.ico" Style="{StaticResource AppWindow}"
-        Width="600" Height="560" MinWidth="440" MinHeight="420" WindowStartupLocation="CenterScreen">
+        Width="600" Height="580" MinWidth="440" MinHeight="420" WindowStartupLocation="CenterScreen">
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="*" />
@@ -12,11 +12,13 @@
         <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
             <Grid Margin="36,28,36,20">
                 <StackPanel x:Name="Step1">
-                    <Image Source="pack://application:,,,/Assets/voxpilot.png" Width="56" Height="56" HorizontalAlignment="Left" RenderOptions.BitmapScalingMode="HighQuality" Margin="-4,0,0,12" />
-                    <TextBlock Style="{StaticResource Title}" Text="{v:T 'Talk to your computer'}" Margin="0,0,0,4" />
+                    <DockPanel Margin="0,0,0,4">
+                        <Image Source="pack://application:,,,/Assets/voxpilot.png" Width="44" Height="44" RenderOptions.BitmapScalingMode="HighQuality" Margin="-3,0,12,0" />
+                        <TextBlock Style="{StaticResource Title}" Text="{v:T 'Talk to your computer'}" Margin="0" VerticalAlignment="Center" />
+                    </DockPanel>
                     <TextBlock Style="{StaticResource Caption}" FontSize="14" Text="{v:T 'Three short steps. You can change everything later in Settings.'}" />
                     <TextBlock Style="{StaticResource Section}" Text="{v:T 'Which languages do you speak?'}" />
-                    <WrapPanel x:Name="LanguageChecks" />
+                    <WrapPanel x:Name="LanguageChecks" ItemWidth="128" />
                     <TextBlock Style="{StaticResource Section}" Text="{v:T 'How should it start listening?'}" />
                     <RadioButton x:Name="WakeChoice" Style="{StaticResource ChoiceCard}" GroupName="How" IsChecked="True" Content="{v:T 'When I say “Hey Pilot”'}" Tag="{v:T 'Sleeps until you say the wake phrase. Uses little power.'}" />
                     <RadioButton x:Name="KeyChoice" Style="{StaticResource ChoiceCard}" GroupName="How" Content="{v:T 'When I press Ctrl+Shift+Space'}" Tag="{v:T 'The microphone stays off until you tap or hold the shortcut. Uses the least power.'}" />
