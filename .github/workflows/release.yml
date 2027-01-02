@@ -19,7 +19,7 @@ jobs:
       - uses: actions/checkout@v5
       - name: The tag must match the version of the app
         run: grep -q "<Version>${GITHUB_REF_NAME#v}</Version>" Directory.Build.props
-      - uses: actions/download-artifact@v6
+      - uses: actions/download-artifact@v7
         with:
           name: VoxPilot-Setup
           path: dist

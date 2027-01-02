@@ -620,6 +620,7 @@ public sealed class AssistantHost : IDisposable
         Plan = PowerPlan.For(machine);
         State = ListeningState.Standby;
         View = new AssistantView(AssistantPhase.Sleeping);
+        Worker.SampleMemoryMb = 180; // measured while it waits for the wake phrase
         Os.UseApps(apps);
     }
 

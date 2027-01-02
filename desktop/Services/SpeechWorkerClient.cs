@@ -53,11 +53,15 @@ public sealed class SpeechWorkerClient : IDisposable
 
     public bool IsRunning => _process is { HasExited: false };
 
+    /// <summary>For screenshots, which run without the worker.</summary>
+    internal long SampleMemoryMb { get; set; }
+
     /// <summary>Memory used by the worker, for Settings.</summary>
     public long MemoryMb
     {
         get
         {
+            if (SampleMemoryMb > 0) return SampleMemoryMb;
             try
             {
                 var p = _process;

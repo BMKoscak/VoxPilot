@@ -46,7 +46,7 @@ jobs:
           Get-Content screenshots/error.txt -ErrorAction SilentlyContinue
           exit $p.ExitCode
 
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v6
         if: always()
         with:
           name: screenshots
@@ -98,7 +98,26 @@ jobs:
           Start-Sleep 3
           if (Test-Path $app) { throw 'The uninstaller left the app behind' }
 
-      - uses: actions/upload-artifact@v5
+      - name: Update from version 3
+        shell: pwsh
+        run: |
+          # What version 3 left on a computer: settings inside the program folder, its own uninstaller and registry entry.
+          $root = "$env:LOCALAPPDATA\Programs\VoxPilot"
+          Remove-Item "$env:LOCALAPPDATA\VoxPilot" -Recurse -Force -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory "$root\data", "$root\node_modules\old" -Force | Out-Null
+          Set-Content "$root\Uninstall-VoxPilot.exe" 'old'
+          Set-Content "$root\data\desktop_config.json" '{ "ConfigVersion": 4, "ModelId": "whisper-small", "AppNicknames": { "Shortcut:Notepad": "pisarna" } }'
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\VoxPilot'
+          New-Item $key -Force | Out-Null
+          Start-Process dist\VoxPilot-Setup.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait
+          if ((Test-Path $key) -or (Test-Path "$root\Uninstall-VoxPilot.exe") -or (Test-Path "$root\node_modules\old")) { throw 'Parts of version 3 are still there' }
+          $p = Start-Process "$root\app\VoxPilot.exe" -ArgumentList '--background' -PassThru
+          Start-Sleep 8
+          Stop-Process $p -Force
+          $settings = Get-Content "$env:LOCALAPPDATA\VoxPilot\settings.json" -Raw
+          if ($settings -notmatch 'pisarna' -or $settings -notmatch 'whisper-small') { $settings; throw 'The settings of version 3 were lost' }
+
+      - uses: actions/upload-artifact@v6
         with:
           name: VoxPilot-Setup
           path: dist
