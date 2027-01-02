@@ -8,6 +8,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
+using VoxPilot.Core;
 using VoxPilot.Models;
 
 namespace VoxPilot.Services;
@@ -37,21 +38,38 @@ public sealed class AssistantSkills : IDisposable
     private static readonly HttpClient Http = CreateHttp();
     private static readonly Random Rng = new();
 
-    public AssistantSkills(string dataDir)
+    private readonly Func<BatteryInfo> _battery;
+
+    public AssistantSkills(string dataDir, Func<BatteryInfo> battery)
     {
+        _battery = battery;
         _storePath = Path.Combine(dataDir, "assistant_schedule.json");
+        _ticker = new System.Threading.Timer(_ => Tick(), null, Timeout.Infinite, Timeout.Infinite);
         Load();
-        _ticker = new System.Threading.Timer(_ => Tick(), null, 1000, 1000);
+        Reschedule();
     }
 
     public void Dispose() => _ticker.Dispose();
+
+    /// <summary>
+    /// Sleeps until the next timer, alarm or reminder is due instead of waking the processor every second.
+    /// Called again after the laptop resumes, because timers stand still while it sleeps.
+    /// </summary>
+    public void Reschedule()
+    {
+        DateTimeOffset? next;
+        lock (_lock) next = _items.Count == 0 ? null : _items.Min(i => i.Due);
+        if (next == null) { _ticker.Change(Timeout.Infinite, Timeout.Infinite); return; }
+        double ms = Math.Clamp((next.Value - DateTimeOffset.Now).TotalMilliseconds, 20, TimeSpan.FromHours(6).TotalMilliseconds);
+        _ticker.Change((long)ms, Timeout.Infinite);
+    }
 
     // =====================================================================================================
     // ENTRY POINT
     // =====================================================================================================
 
     /// <param name="raw">Transcript as heard (keeps digits, decimal points, colons).</param>
-    /// <param name="norm">NativeOsController.NormalizeText(raw).</param>
+    /// <param name="norm">SpeechText.Normalize(raw).</param>
     /// <param name="textFieldFocused">When true, bare maths like "12 plus 7" is left for dictation.</param>
     public BrainDecision? TryHandle(string raw, string norm, AppConfig config, bool textFieldFocused)
     {
@@ -108,14 +126,13 @@ public sealed class AssistantSkills : IDisposable
     private static bool Sl(string lang) => lang == "sl";
     private static CultureInfo Culture(string lang) => CultureInfo.GetCultureInfo(Sl(lang) ? "sl-SI" : "en-US");
 
-    private static BrainDecision Reply(string text, string lang, string? banner = null, string glow = "") => new()
+    private static BrainDecision Reply(string text, string lang, string? banner = null) => new()
     {
         Handled = true,
         ActionCategory = "Assistant",
         StatusFeedback = banner ?? text,
         TalkbackText = text,
-        TalkbackLanguage = lang,
-        AgentGlowLabel = glow
+        TalkbackLanguage = lang
     };
 
     // =====================================================================================================
@@ -190,8 +207,7 @@ public sealed class AssistantSkills : IDisposable
             Kind = ItemKind.Timer, Due = DateTimeOffset.Now + dur, Lang = lang,
             Label = pretty, DurationSeconds = dur.TotalSeconds
         });
-        return Reply(Sl(lang) ? $"Časovnik nastavljen na {pretty}." : $"Timer set for {pretty}.", lang,
-            glow: "VoxPilot is starting a timer...");
+        return Reply(Sl(lang) ? $"Časovnik nastavljen na {pretty}." : $"Timer set for {pretty}.", lang);
     }
 
     private BrainDecision? TryAlarm(string q, string lang)
@@ -217,7 +233,7 @@ public sealed class AssistantSkills : IDisposable
         Schedule(new ScheduledItem { Kind = ItemKind.Alarm, Due = due, Lang = lang, Label = FormatClock(due, lang) });
         return Reply(Sl(lang)
                 ? $"Budilka nastavljena {FormatWhen(due, lang)}."
-                : $"Alarm set for {FormatWhen(due, lang)}.", lang, glow: "VoxPilot is setting an alarm...");
+                : $"Alarm set for {FormatWhen(due, lang)}.", lang);
     }
 
     private BrainDecision? TryReminder(string q, string lang)
@@ -265,8 +281,7 @@ public sealed class AssistantSkills : IDisposable
         Schedule(new ScheduledItem { Kind = ItemKind.Reminder, Due = due.Value, Lang = lang, Label = label });
         return Reply(Sl(lang)
                 ? $"Prav, opomnila te bom {FormatWhen(due.Value, lang)}: {label}."
-                : $"OK, I'll remind you {FormatWhen(due.Value, lang)}: {label}.", lang,
-            glow: "VoxPilot is saving a reminder...");
+                : $"OK, I'll remind you {FormatWhen(due.Value, lang)}: {label}.", lang);
     }
 
     private static string SwapPronouns(string s)
@@ -355,7 +370,6 @@ public sealed class AssistantSkills : IDisposable
         {
             var now = DateTimeOffset.Now;
             due = _items.Where(i => i.Due <= now).ToList();
-            if (due.Count == 0) return;
             _items.RemoveAll(i => i.Due <= now);
         }
         Save();
@@ -401,6 +415,7 @@ public sealed class AssistantSkills : IDisposable
             File.WriteAllText(_storePath, JsonSerializer.Serialize(snapshot, new JsonSerializerOptions { WriteIndented = true }));
         }
         catch { }
+        Reschedule();
     }
 
     // ---------- duration / clock parsing & formatting ----------
@@ -438,7 +453,7 @@ public sealed class AssistantSkills : IDisposable
     public static bool TryParseClock(string text, out DateTimeOffset due, int? defaultHourIfMissing = null, bool literal24h = false)
     {
         due = default;
-        string s = SpokenNumbers.Replace(NativeOsController.NormalizeText(text));
+        string s = SpokenNumbers.Replace(SpeechText.Normalize(text));
         var now = DateTime.Now;
         bool tomorrow = Regex.IsMatch(s, @"\b(?:tomorrow|jutri)\b");
 
@@ -890,7 +905,6 @@ public sealed class AssistantSkills : IDisposable
         {
             Handled = true, ActionCategory = "Assistant",
             StatusFeedback = Sl(lang) ? $"Preverjam vreme za {CityCase(city)}…" : $"Checking the weather for {CityCase(city)}…",
-            AgentGlowLabel = "VoxPilot is checking the weather..."
         };
     }
 
@@ -1068,18 +1082,18 @@ public sealed class AssistantSkills : IDisposable
         return null;
     }
 
-    private static BrainDecision? TryBattery(string q, string lang)
+    private BrainDecision? TryBattery(string q, string lang)
     {
         if (!Regex.IsMatch(q, @"^(?:battery|battery level|battery status|how much battery(?: do i have| is left)?|what s my battery|whats my battery|what is my battery(?: level)?|how is my battery|baterija|stanje baterije|koliko (?:je )?baterije(?: imam| je še| je se| je ostalo)?|koliko imam baterije|koliko procentov baterije|koliko odstotkov (?:je )?baterije)$"))
             return null;
-        var ps = System.Windows.Forms.SystemInformation.PowerStatus;
-        if (ps.BatteryChargeStatus.HasFlag(System.Windows.Forms.BatteryChargeStatus.NoSystemBattery))
+        var b = _battery();
+        if (!b.Present)
             return Reply(Sl(lang) ? "Ta računalnik nima baterije." : "This PC doesn't have a battery.", lang);
-        int pct = (int)Math.Round(ps.BatteryLifePercent * 100);
-        bool charging = ps.PowerLineStatus == System.Windows.Forms.PowerLineStatus.Online;
+        int pct = b.Percent;
+        bool charging = b.PluggedIn;
         string extra = "";
-        if (!charging && ps.BatteryLifeRemaining > 0)
-            extra = Sl(lang) ? $" Zdržala bo še približno {FormatDuration(TimeSpan.FromSeconds(ps.BatteryLifeRemaining), lang)}." : $" About {FormatDuration(TimeSpan.FromSeconds(ps.BatteryLifeRemaining), lang)} left.";
+        if (!charging && b.SecondsLeft > 0)
+            extra = Sl(lang) ? $" Zdržala bo še približno {FormatDuration(TimeSpan.FromSeconds(b.SecondsLeft), lang)}." : $" About {FormatDuration(TimeSpan.FromSeconds(b.SecondsLeft), lang)} left.";
         return Reply(Sl(lang)
             ? $"Baterija je na {pct} odstotkih{(charging ? ", polni se" : "")}.{extra}"
             : $"Battery is at {pct}%{(charging ? " and charging" : "")}.{extra}", lang);

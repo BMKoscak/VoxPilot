@@ -16,18 +16,10 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Microsoft.Win32;
+using VoxPilot.Core;
 using VoxPilot.Models;
 
 namespace VoxPilot.Services;
-
-public class FocusContextInfo
-{
-    public IntPtr Hwnd { get; set; }
-    public string WindowTitle { get; set; } = "Desktop";
-    public string ProcessName { get; set; } = "explorer";
-    public bool IsTextInputFocused { get; set; }
-    public string FocusedControlLabel { get; set; } = "";
-}
 
 public class UiNumberBadge
 {
@@ -38,7 +30,8 @@ public class UiNumberBadge
     public AutomationElement? Element { get; set; }
 }
 
-public class NativeOsController
+/// <summary>Everything VoxPilot does to Windows: apps, windows, typing, clicking, files.</summary>
+public partial class NativeOsController : ISystemActions
 {
     #region Win32 P/Invoke
 
@@ -122,8 +115,6 @@ public class NativeOsController
     [DllImport("user32.dll")]
     private static extern uint MapVirtualKeyEx(uint uCode, uint uMapType, IntPtr dwhkl);
 
-    [DllImport("shell32.dll", CallingConvention = CallingConvention.StdCall)]
-    private static extern uint SHAppBarMessage(uint dwMessage, ref APPBARDATA pData);
 
     [DllImport("kernel32.dll", CharSet = CharSet.Auto, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -149,16 +140,6 @@ public class NativeOsController
         public RECT rcCaret;
     }
 
-    [StructLayout(LayoutKind.Sequential)]
-    private struct APPBARDATA
-    {
-        public int cbSize;
-        public IntPtr hWnd;
-        public uint uCallbackMessage;
-        public uint uEdge;
-        public RECT rc;
-        public IntPtr lParam;
-    }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Auto)]
     private class MEMORYSTATUSEX
@@ -206,15 +187,6 @@ public class NativeOsController
     private const int WS_EX_TRANSPARENT = 0x00000020;
     private const int WS_EX_LAYERED = 0x00080000;
 
-    private const uint ABM_NEW = 0x00000000;
-    private const uint ABM_REMOVE = 0x00000001;
-    private const uint ABM_QUERYPOS = 0x00000002;
-    private const uint ABM_SETPOS = 0x00000003;
-    private const uint ABM_GETTASKBARPOS = 0x00000005;
-    private const uint ABE_LEFT = 0;
-    private const uint ABE_TOP = 1;
-    private const uint ABE_RIGHT = 2;
-    private const uint ABE_BOTTOM = 3;
 
     private const uint GUI_CARETBLINKING = 0x00000001;
 
@@ -237,9 +209,8 @@ public class NativeOsController
 
     #endregion
 
-    private bool _appBarRegistered;
-    private IntPtr _topBarHwnd;
     private IntPtr _lastExternalForegroundHwnd;
+    private IntPtr _lastTypedHwnd;
     public int LastDictatedCharCount { get; private set; }
     public List<DiscoveredApp> InstalledApps { get; private set; } = new();
     public List<UiNumberBadge> ActiveNumberBadges { get; private set; } = new();
@@ -261,7 +232,6 @@ public class NativeOsController
     /// </summary>
     public void MakeWindowNonActivating(IntPtr hwnd)
     {
-        _topBarHwnd = hwnd;
         int exStyle = GetWindowLong(hwnd, GWL_EXSTYLE);
         SetWindowLong(hwnd, GWL_EXSTYLE, exStyle | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW);
     }
@@ -270,88 +240,6 @@ public class NativeOsController
     {
         int exStyle = GetWindowLong(hwnd, GWL_EXSTYLE);
         SetWindowLong(hwnd, GWL_EXSTYLE, exStyle | WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE);
-    }
-
-    /// <summary>
-    /// Registers or unregisters a real Windows AppBar at the top edge of the primary screen
-    /// so maximized windows snap cleanly underneath the bar just like Windows Voice Access.
-    /// </summary>
-    public RECT UpdateTopAppBar(IntPtr hwnd, int desiredHeightPx, bool reserveWorkArea)
-    {
-        var screenBounds = System.Windows.Forms.Screen.PrimaryScreen?.Bounds ?? new Rectangle(0, 0, 1920, 1080);
-
-        if (!reserveWorkArea)
-        {
-            RemoveAppBar(hwnd);
-            return new RECT
-            {
-                Left = screenBounds.Left,
-                Top = screenBounds.Top,
-                Right = screenBounds.Right,
-                Bottom = screenBounds.Top + desiredHeightPx
-            };
-        }
-
-        var abd = new APPBARDATA
-        {
-            cbSize = Marshal.SizeOf<APPBARDATA>(),
-            hWnd = hwnd,
-            uEdge = ABE_TOP,
-            rc = new RECT
-            {
-                Left = screenBounds.Left,
-                Top = screenBounds.Top,
-                Right = screenBounds.Right,
-                Bottom = screenBounds.Top + desiredHeightPx
-            }
-        };
-
-        // Repositioning an already registered bar must start from a clean slate. QUERYPOS treats
-        // our own previous reservation as occupied space, so a second dock call would stack another
-        // bar-height onto the work area and push maximized windows far below the screen edge.
-        if (_appBarRegistered)
-            RemoveAppBar(hwnd);
-
-        SHAppBarMessage(ABM_NEW, ref abd);
-        _appBarRegistered = true;
-
-        abd.rc.Left = screenBounds.Left;
-        abd.rc.Top = screenBounds.Top;
-        abd.rc.Right = screenBounds.Right;
-        abd.rc.Bottom = screenBounds.Top + desiredHeightPx;
-        SHAppBarMessage(ABM_QUERYPOS, ref abd);
-
-        int top = screenBounds.Top;
-        var taskbar = new APPBARDATA { cbSize = Marshal.SizeOf<APPBARDATA>() };
-        if (SHAppBarMessage(ABM_GETTASKBARPOS, ref taskbar) != 0 && taskbar.uEdge == ABE_TOP)
-            top = Math.Max(top, taskbar.rc.Bottom);
-
-        abd.rc.Left = screenBounds.Left;
-        abd.rc.Right = screenBounds.Right;
-        abd.rc.Top = top;
-        abd.rc.Bottom = top + desiredHeightPx;
-        SHAppBarMessage(ABM_SETPOS, ref abd);
-        // SETPOS can write the approved rectangle back below the reserved strip. The bar itself
-        // must stay on the edge we reserved, otherwise it drops by a full bar height.
-        return new RECT
-        {
-            Left = screenBounds.Left,
-            Top = top,
-            Right = screenBounds.Right,
-            Bottom = top + desiredHeightPx
-        };
-    }
-
-    public void RemoveAppBar(IntPtr hwnd)
-    {
-        if (!_appBarRegistered || hwnd == IntPtr.Zero) return;
-        var abd = new APPBARDATA
-        {
-            cbSize = Marshal.SizeOf<APPBARDATA>(),
-            hWnd = hwnd
-        };
-        SHAppBarMessage(ABM_REMOVE, ref abd);
-        _appBarRegistered = false;
     }
 
     /// <summary>
@@ -651,143 +539,8 @@ public class NativeOsController
         }
     }
 
-    /// <param name="allowSoundAlike">Also accept names that only sound alike ("krom" → Chrome, "spotifaj" → Spotify).
-    /// Only for explicit "open X" / "close X", never for bare phrases.</param>
-    public DiscoveredApp? FindBestMatchingApp(string spokenQuery, bool allowSoundAlike = false)
-    {
-        var exact = FindBestMatchingAppCore(spokenQuery);
-        if (exact != null || !allowSoundAlike) return exact;
-        return FindSoundAlikeApp(spokenQuery);
-    }
-
-    private static readonly Dictionary<string, string> SpokenAppAliases = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ["google"] = "chrome", ["gugl"] = "chrome", ["google chrome"] = "chrome", ["krom"] = "chrome", ["kroma"] = "chrome", ["chroma"] = "chrome",
-        ["worda"] = "word", ["vord"] = "word", ["excela"] = "excel", ["eksel"] = "excel", ["ekscel"] = "excel",
-        ["powerpointa"] = "powerpoint", ["paverpoint"] = "powerpoint", ["spotifyja"] = "spotify", ["spotifaj"] = "spotify",
-        ["discorda"] = "discord", ["diskord"] = "discord", ["teamse"] = "teams", ["tims"] = "teams", ["edga"] = "edge", ["edž"] = "edge",
-        ["fajerfoks"] = "firefox", ["firefoxa"] = "firefox", ["kalkulatorja"] = "calculator", ["beležnice"] = "notepad",
-        ["pribeležnice"] = "notepad", ["pribeleznice"] = "notepad", ["beleznice"] = "notepad",
-        ["raziskovalca"] = "file explorer", ["nastavitev"] = "windows settings", ["outlooka"] = "outlook", ["autluk"] = "outlook"
-    };
-
-    private DiscoveredApp? FindSoundAlikeApp(string spokenQuery)
-    {
-        string q = NormalizeText(spokenQuery);
-        if (q.Length < 3 || q.Split(' ').Length > 3) return null;
-        if (SpokenAppAliases.TryGetValue(q, out var alias))
-        {
-            var viaAlias = FindBestMatchingAppCore(alias);
-            if (viaAlias != null) return viaAlias;
-        }
-
-        string qKey = FuzzyPhrase.Key(q);
-        // Slovenian case endings on app names ("Chroma", "Spotifyja", "Worda").
-        string qKeyBase = System.Text.RegularExpressions.Regex.Replace(qKey, @"(?:ja|a|e|u|om)$", "");
-        DiscoveredApp? best = null;
-        double bestScore = 0;
-        foreach (var app in InstalledApps)
-        {
-            var names = new List<string> { NormalizeText(app.Name) };
-            names.AddRange(NormalizeText(app.Name).Split(' ').Where(w => w.Length >= 3));
-            if (!string.IsNullOrWhiteSpace(app.CustomNicknames))
-                names.AddRange(app.CustomNicknames.Split(',', ';', '|').Select(NormalizeText).Where(s => s.Length >= 3));
-
-            foreach (var n in names)
-            {
-                string nk = FuzzyPhrase.Key(n);
-                if (nk.Length < 3) continue;
-                foreach (var k in new[] { qKey, qKeyBase })
-                {
-                    if (k.Length < 3 || Math.Abs(k.Length - nk.Length) > Math.Max(2, nk.Length / 3)) continue;
-                    double sc = k == nk ? 1.0 : 1.0 - (double)FuzzyPhrase.Levenshtein(k, nk) / Math.Max(k.Length, nk.Length);
-                    if (sc > bestScore) { bestScore = sc; best = app; }
-                }
-            }
-        }
-        return bestScore >= 0.74 ? best : null;
-    }
-
-    private DiscoveredApp? FindBestMatchingAppCore(string spokenQuery)
-    {
-        string q = NormalizeText(spokenQuery);
-        if (string.IsNullOrWhiteSpace(q)) return null;
-
-        // Built-in multilingual synonyms -> English canonical
-        var multiSynonyms = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-        {
-            ["bloc de notas"] = "notepad", ["beležnica"] = "notepad", ["beležnico"] = "notepad", ["beleznico"] = "notepad",
-            ["beležnice"] = "notepad", ["beleznice"] = "notepad", ["блокнот"] = "notepad",
-            ["calculadora"] = "calculator", ["rechner"] = "calculator", ["taschenrechner"] = "calculator", ["kalkulator"] = "calculator", ["калькулятор"] = "calculator",
-            ["explorador"] = "file explorer", ["raziskovalec"] = "file explorer", ["проводник"] = "file explorer", ["files"] = "file explorer", ["explorer"] = "file explorer",
-            ["nastavitve"] = "windows settings", ["einstellungen"] = "windows settings", ["configuración"] = "windows settings", ["settings"] = "windows settings",
-            ["brskalnik"] = "edge", ["browser"] = "edge"
-        };
-        if (multiSynonyms.TryGetValue(q, out var mapped))
-        {
-            q = mapped;
-        }
-
-        // Pass 1: Exact match on any custom user Voice Nickname!
-        foreach (var app in InstalledApps)
-        {
-            if (string.IsNullOrWhiteSpace(app.CustomNicknames)) continue;
-            var aliases = app.CustomNicknames.Split(',', ';', '|')
-                .Select(NormalizeText)
-                .Where(s => s.Length > 0);
-            foreach (var alias in aliases)
-            {
-                if (alias == q) return app;
-            }
-        }
-
-        // Pass 2: Substring match on custom user Voice Nickname
-        foreach (var app in InstalledApps)
-        {
-            if (string.IsNullOrWhiteSpace(app.CustomNicknames)) continue;
-            var aliases = app.CustomNicknames.Split(',', ';', '|')
-                .Select(NormalizeText)
-                .Where(s => s.Length >= 2);
-            foreach (var alias in aliases)
-            {
-                if (q.Contains(alias) || alias.Contains(q)) return app;
-            }
-        }
-
-        // Pass 3: Exact normalized app name match
-        foreach (var app in InstalledApps)
-        {
-            if (NormalizeText(app.Name) == q) return app;
-        }
-
-        // Pass 4: Scored token & prefix match
-        DiscoveredApp? best = null;
-        int bestScore = 0;
-        var qTokens = q.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-
-        foreach (var app in InstalledApps)
-        {
-            string normName = NormalizeText(app.Name);
-            int score = 0;
-            if (normName.StartsWith(q)) score += 90;
-            else if (normName.Contains($" {q}") || normName.Contains(q)) score += 65;
-
-            foreach (var qt in qTokens)
-            {
-                if (qt.Length < 2) continue;
-                if (normName.Split(' ').Any(w => w == qt)) score += 45;
-                else if (normName.Contains(qt)) score += 20;
-            }
-
-            if (score > bestScore)
-            {
-                bestScore = score;
-                best = app;
-            }
-        }
-
-        return bestScore >= 40 ? best : null;
-    }
+    public DiscoveredApp? FindBestMatchingApp(string spokenQuery, bool allowSoundAlike = false) =>
+        AppMatcher.Find(InstalledApps, spokenQuery, allowSoundAlike);
 
     public string LaunchDiscoveredApp(DiscoveredApp app)
     {
@@ -918,13 +671,13 @@ public class NativeOsController
 
         var target = links[index - 1];
         ClickElement(target);
-        return $"Opened link #{index}: \"{Shorten(target.Name, 50)}\"";
+        return $"Opened \"{Shorten(target.Name, 50)}\"";
     }
 
     public bool TryClickLinkByText(string spokenText, out string summary)
     {
         summary = "";
-        string needle = NormalizeText(spokenText);
+        string needle = SpeechText.Normalize(spokenText);
         if (needle.Length < 2) return false;
         var links = ScanVisibleElements(linksOnly: true, maxItems: 300);
         var match = BestNameMatch(links, needle);
@@ -940,7 +693,7 @@ public class NativeOsController
         double bestScore = 0;
         foreach (var e in elements)
         {
-            string name = NormalizeText(e.Name);
+            string name = SpeechText.Normalize(e.Name);
             if (name.Length == 0) continue;
             double score;
             if (name == needle) score = 1.0;
@@ -950,7 +703,7 @@ public class NativeOsController
             {
                 // Tolerate small mishearings ("dawnload" vs "download"), word by word.
                 var nWords = needle.Split(' ');
-                int hits = nWords.Count(w => w.Length >= 3 && name.Split(' ').Any(x => Similarity(x, w) >= 0.8));
+                int hits = nWords.Count(w => w.Length >= 3 && name.Split(' ').Any(x => SpeechText.Similarity(x, w) >= 0.8));
                 score = nWords.Length == 0 ? 0 : 0.7 * hits / nWords.Length;
             }
             if (score > bestScore) { bestScore = score; best = e; }
@@ -966,25 +719,6 @@ public class NativeOsController
         PerformMouseClick("left", false);
     }
 
-    /// <summary>Normalized Levenshtein similarity in [0..1].</summary>
-    public static double Similarity(string a, string b)
-    {
-        if (a == b) return 1.0;
-        if (a.Length == 0 || b.Length == 0) return 0.0;
-        var d = new int[a.Length + 1, b.Length + 1];
-        for (int i = 0; i <= a.Length; i++) d[i, 0] = i;
-        for (int j = 0; j <= b.Length; j++) d[0, j] = j;
-        for (int i = 1; i <= a.Length; i++)
-        {
-            for (int j = 1; j <= b.Length; j++)
-            {
-                int cost = a[i - 1] == b[j - 1] ? 0 : 1;
-                d[i, j] = Math.Min(Math.Min(d[i - 1, j] + 1, d[i, j - 1] + 1), d[i - 1, j - 1] + cost);
-            }
-        }
-        return 1.0 - (double)d[a.Length, b.Length] / Math.Max(a.Length, b.Length);
-    }
-
     private static string Shorten(string s, int max) => s.Length <= max ? s : s[..max] + "…";
 
     public bool ClickBadgeNumber(int number, out string summary)
@@ -992,12 +726,12 @@ public class NativeOsController
         var badge = ActiveNumberBadges.FirstOrDefault(b => b.Number == number);
         if (badge == null)
         {
-            summary = $"Badge #{number} not on screen";
+            summary = $"There is no number {number} on screen";
             return false;
         }
 
         ClickElement(badge);
-        string label = string.IsNullOrWhiteSpace(badge.Name) ? $"element #{number}" : $"\"{badge.Name}\" (#{number})";
+        string label = string.IsNullOrWhiteSpace(badge.Name) ? $"number {number}" : $"\"{Shorten(badge.Name, 50)}\"";
         summary = $"Clicked {label}";
         return true;
     }
@@ -1005,7 +739,7 @@ public class NativeOsController
     public bool TryClickElementByName(string spokenTarget, out string summary)
     {
         summary = "";
-        string needle = NormalizeText(spokenTarget);
+        string needle = SpeechText.Normalize(spokenTarget);
         if (string.IsNullOrWhiteSpace(needle)) return false;
 
         var elements = ScanVisibleElements(linksOnly: false, maxItems: 400);
@@ -1086,7 +820,9 @@ public class NativeOsController
         string baseDir = ResolveActiveTargetDirectory(onDesktop);
         string safeName = SanitizeFileName(string.IsNullOrWhiteSpace(folderName) ? $"New Folder {DateTime.Now:HHmm}" : folderName);
         string fullPath = Path.Combine(baseDir, safeName);
+        bool isNew = !Directory.Exists(fullPath);
         Directory.CreateDirectory(fullPath);
+        if (isNew) _undo = new UndoStep(UndoKind.Create, () => TryDeleteEmptyFolder(fullPath));
 
         if (openAfter)
         {
@@ -1108,6 +844,8 @@ public class NativeOsController
         if (!File.Exists(fullPath))
         {
             File.WriteAllText(fullPath, initialContent ?? "", Encoding.UTF8);
+            long size = new FileInfo(fullPath).Length;
+            _undo = new UndoStep(UndoKind.Create, () => TryDeleteUntouchedFile(fullPath, size));
         }
 
         Process.Start(new ProcessStartInfo(fullPath) { UseShellExecute = true });
@@ -1142,6 +880,7 @@ public class NativeOsController
     {
         if (string.IsNullOrEmpty(text)) return;
         EnsureExternalWindowFocused();
+        if (IsForegroundBlocked()) throw new InputBlockedException();
 
         // Use the target window's keyboard layout so punctuation is sent as the real key the user's
         // layout uses (e.g. Shift+1 for '!' on US, Shift+1/Shift+' on Slovenian). Web editors such as
@@ -1177,6 +916,8 @@ public class NativeOsController
         var arr = inputs.ToArray();
         SendInput((uint)arr.Length, arr, Marshal.SizeOf<INPUT>());
         LastDictatedCharCount = text.Length;
+        _lastTypedHwnd = target;
+        _undo = new UndoStep(UndoKind.Typing, () => ScratchLastDictation(out _));
 
         if (pressEnter)
         {
@@ -1288,7 +1029,7 @@ public class NativeOsController
     /// <summary>Moves the pointer to a named screen spot: center, top, bottom-left, ...</summary>
     public string MoveMouseToNamedPosition(string where)
     {
-        var scr = System.Windows.Forms.Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1920, 1040);
+        var scr = ActiveScreen().WorkingArea;
         double fx = 0.5, fy = 0.5;
         if (where.Contains("left")) fx = 0.12;
         if (where.Contains("right")) fx = 0.88;
@@ -1297,7 +1038,7 @@ public class NativeOsController
         int x = scr.Left + (int)(scr.Width * fx);
         int y = scr.Top + (int)(scr.Height * fy);
         SmoothMoveCursor(x, y, steps: 14);
-        return $"Moved cursor to {where}";
+        return "Moved the pointer";
     }
 
     public string MoveMouseSmooth(int dx, int dy)
@@ -1307,7 +1048,7 @@ public class NativeOsController
         int nx = Math.Clamp(cur.X + dx, scr.Left, scr.Right - 1);
         int ny = Math.Clamp(cur.Y + dy, scr.Top, scr.Bottom - 1);
         SmoothMoveCursor(nx, ny, steps: 12);
-        return $"Moved cursor ({nx}, {ny})";
+        return "Moved the pointer";
     }
 
     /// <summary>
@@ -1368,6 +1109,8 @@ public class NativeOsController
         erasedChars = LastDictatedCharCount;
         if (erasedChars <= 0) return false;
         EnsureExternalWindowFocused();
+        // Another window is in front now: backspacing would delete something else.
+        if (GetForegroundWindow() != _lastTypedHwnd) return false;
         for (int i = 0; i < erasedChars; i++)
         {
             TapVirtualKey(0x08); // VK_BACK
@@ -1397,7 +1140,8 @@ public class NativeOsController
         if (hWnd == IntPtr.Zero) return "No matching window found";
 
         string title = ReadWindowTitle(hWnd);
-        var work = System.Windows.Forms.Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 48, 1920, 1032);
+        if (action is "minimize" or "maximize" or "restore" or "snap_left" or "snap_right") RememberPlacement(hWnd);
+        var work = System.Windows.Forms.Screen.FromHandle(hWnd).WorkingArea;
 
         switch (action)
         {
@@ -1422,12 +1166,12 @@ public class NativeOsController
                 return $"Closed {title}";
             case "snap_left":
                 ShowWindow(hWnd, SW_RESTORE);
-                MoveWindow(hWnd, work.Left, work.Top, work.Width / 2, work.Height, true);
+                MoveVisibleFrame(hWnd, work.Left, work.Top, work.Width / 2, work.Height);
                 SetForegroundWindow(hWnd);
                 return $"Snapped {title} left";
             case "snap_right":
                 ShowWindow(hWnd, SW_RESTORE);
-                MoveWindow(hWnd, work.Left + work.Width / 2, work.Top, work.Width / 2, work.Height, true);
+                MoveVisibleFrame(hWnd, work.Left + work.Width / 2, work.Top, work.Width - work.Width / 2, work.Height);
                 SetForegroundWindow(hWnd);
                 return $"Snapped {title} right";
             default:
@@ -1438,6 +1182,7 @@ public class NativeOsController
     public string ExecuteShortcut(string name)
     {
         EnsureExternalWindowFocused();
+        if (IsForegroundBlocked() && !name.StartsWith("volume") && !name.StartsWith("media") && name != "lock_pc") throw new InputBlockedException();
         const byte CTRL = 0x11, SHIFT = 0x10, ALT = 0x12, WIN = 0x5B;
         switch (name)
         {
@@ -1492,30 +1237,20 @@ public class NativeOsController
 
     public string ExecuteMouseZone(int zone, bool click)
     {
-        var scr = System.Windows.Forms.Screen.PrimaryScreen?.Bounds ?? new Rectangle(0, 0, 1920, 1080);
+        var scr = ActiveScreen().Bounds;
         zone = Math.Clamp(zone, 1, 9);
         int col = (zone - 1) % 3;
         int row = (zone - 1) / 3;
-        int x = (int)((col + 0.5) * (scr.Width / 3.0));
-        int y = (int)((row + 0.5) * (scr.Height / 3.0));
+        int x = scr.Left + (int)((col + 0.5) * (scr.Width / 3.0));
+        int y = scr.Top + (int)((row + 0.5) * (scr.Height / 3.0));
         SetCursorPos(x, y);
         if (click)
         {
             Thread.Sleep(25);
             PerformMouseClick("left", false);
-            return $"Clicked grid zone {zone}";
+            return $"Clicked area {zone}";
         }
-        return $"Moved cursor to zone {zone}";
-    }
-
-    public string MoveMouseRelative(int dx, int dy)
-    {
-        var scr = System.Windows.Forms.Screen.PrimaryScreen?.Bounds ?? new Rectangle(0, 0, 1920, 1080);
-        GetCursorPos(out POINT cur);
-        int nx = Math.Clamp(cur.X + dx, 0, scr.Width - 1);
-        int ny = Math.Clamp(cur.Y + dy, 0, scr.Height - 1);
-        SetCursorPos(nx, ny);
-        return $"Moved cursor ({nx}, {ny})";
+        return "Moved the pointer";
     }
 
     public void PerformMouseClick(string button = "left", bool isDouble = false)
@@ -1545,11 +1280,11 @@ public class NativeOsController
         string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "VoxPilot");
         Directory.CreateDirectory(dir);
         string path = Path.Combine(dir, $"screenshot_{DateTime.Now:yyyyMMdd_HHmmss}.png");
-        var bounds = System.Windows.Forms.Screen.PrimaryScreen?.Bounds ?? new Rectangle(0, 0, 1920, 1080);
+        var bounds = ActiveScreen().Bounds;
         using var bmp = new Bitmap(bounds.Width, bounds.Height);
         using (var g = Graphics.FromImage(bmp))
         {
-            g.CopyFromScreen(System.Drawing.Point.Empty, System.Drawing.Point.Empty, bounds.Size);
+            g.CopyFromScreen(bounds.Location, System.Drawing.Point.Empty, bounds.Size);
         }
         bmp.Save(path, ImageFormat.Png);
         return $"Saved screenshot ({Path.GetFileName(path)})";
@@ -1558,18 +1293,6 @@ public class NativeOsController
     #endregion
 
     #region Helpers
-
-    public static string NormalizeText(string raw)
-    {
-        if (string.IsNullOrWhiteSpace(raw)) return "";
-        var sb = new StringBuilder(raw.Length);
-        foreach (char c in raw.ToLowerInvariant())
-        {
-            if (char.IsLetterOrDigit(c) || char.IsWhiteSpace(c)) sb.Append(c);
-            else sb.Append(' ');
-        }
-        return string.Join(' ', sb.ToString().Split(' ', StringSplitOptions.RemoveEmptyEntries));
-    }
 
     private static string ReadWindowTitle(IntPtr hWnd)
     {

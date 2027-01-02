@@ -1,0 +1,31 @@
+name: Release
+
+# Push a tag such as v4.0.0 to build, test and publish the installer.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    uses: ./.github/workflows/build.yml
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: The tag must match the version of the app
+        run: grep -q "<Version>${GITHUB_REF_NAME#v}</Version>" Directory.Build.props
+      - uses: actions/download-artifact@v7
+        with:
+          name: VoxPilot-Setup
+          path: dist
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          awk -v v="## ${GITHUB_REF_NAME#v}" 'index($0, v) == 1 {on=1; next} /^## / {on=0} on' CHANGELOG.md > notes.md
+          gh release create "$GITHUB_REF_NAME" dist/VoxPilot-Setup.exe dist/VoxPilot-Setup.exe.sha256 --title "VoxPilot ${GITHUB_REF_NAME#v}" --notes-file notes.md

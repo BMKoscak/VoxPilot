@@ -1,0 +1,37 @@
+<UserControl x:Class="VoxPilot.Views.Pages.AppsPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:v="clr-namespace:VoxPilot.Views">
+    <StackPanel>
+        <TextBlock Style="{StaticResource Title}" Text="{v:T 'Apps and nicknames'}" />
+        <TextBlock Style="{StaticResource Caption}" FontSize="13" Margin="1,-8,0,12" Text="{v:T 'Give an app a name that is easy to say. With “code” for Visual Studio Code you can say “open code”. Separate several names with commas.'}" />
+        <Grid Margin="0,0,0,8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBox x:Name="Search" Tag="{v:T 'Search apps'}" TextChanged="Search_TextChanged" AutomationProperties.Name="{v:T 'Search apps'}" />
+            <Button x:Name="RescanButton" Grid.Column="1" Margin="8,0,0,0" Content="{v:T 'Scan again'}" Click="Rescan_Click" />
+        </Grid>
+        <TextBlock x:Name="Count" Style="{StaticResource Caption}" Margin="1,0,0,6" />
+        <ListBox x:Name="Apps" MaxHeight="560" Focusable="False">
+            <ListBox.ItemTemplate>
+                <DataTemplate>
+                    <Grid Margin="10,7">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="32" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" MaxWidth="260" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Style="{StaticResource Icon}" Text="&#xECAA;" FontSize="16" HorizontalAlignment="Left" Foreground="{DynamicResource Text3}" />
+                        <Image Source="{Binding IconImage}" Width="22" Height="22" HorizontalAlignment="Left" RenderOptions.BitmapScalingMode="HighQuality" />
+                        <TextBlock Grid.Column="1" Style="{StaticResource Body}" Text="{Binding Name}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,10,0" />
+                        <TextBox Grid.Column="2" Text="{Binding CustomNicknames, UpdateSourceTrigger=PropertyChanged}" Tag="{v:T 'Nickname'}" LostFocus="Nickname_LostFocus" AutomationProperties.Name="{Binding Name}" />
+                        <Button Grid.Column="3" Style="{StaticResource IconButton}" Content="&#xE8A7;" Margin="6,0,0,0" Click="Open_Click" ToolTip="{v:T 'Open'}" AutomationProperties.Name="{v:T 'Open'}" />
+                    </Grid>
+                </DataTemplate>
+            </ListBox.ItemTemplate>
+        </ListBox>
+    </StackPanel>
+</UserControl>

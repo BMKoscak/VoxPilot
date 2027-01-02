@@ -1,0 +1,32 @@
+<UserControl x:Class="VoxPilot.Views.Pages.SpeechPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:v="clr-namespace:VoxPilot.Views">
+    <StackPanel>
+        <TextBlock Style="{StaticResource Title}" Text="{v:T 'Language and accuracy'}" />
+
+        <v:SettingRow Icon="&#xE774;" Title="{v:T 'You speak'}" Hint="{v:T 'Automatic chooses between the languages ticked below.'}">
+            <ComboBox x:Name="LanguageBox" Width="200" SelectionChanged="Language_Changed" />
+        </v:SettingRow>
+        <Border Style="{StaticResource Card}">
+            <StackPanel>
+                <TextBlock Style="{StaticResource Body}" Text="{v:T 'Languages to choose from'}" />
+                <TextBlock Style="{StaticResource Caption}" Text="{v:T 'Tick only the ones you really use. Fewer languages means fewer mix-ups.'}" Margin="0,1,0,8" />
+                <WrapPanel x:Name="LanguageChecks" ItemWidth="124" />
+            </StackPanel>
+        </Border>
+        <v:SettingRow Icon="&#xE8C1;" Title="{v:T 'Translate what I say into English'}" Hint="{v:T 'For dictating English text in another language. Whisper models only.'}">
+            <CheckBox x:Name="TranslateSwitch" Style="{StaticResource Switch}" Click="Translate_Click" />
+        </v:SettingRow>
+
+        <TextBlock Style="{StaticResource Section}" Text="{v:T 'Speech model'}" />
+        <TextBlock Style="{StaticResource Caption}" FontSize="13" Margin="1,0,0,8" Text="{v:T 'All models run on this computer. Your voice is never uploaded.'}" />
+        <StackPanel x:Name="Models" />
+        <Border x:Name="StatusCard" Style="{StaticResource Card}" Visibility="Collapsed">
+            <StackPanel>
+                <TextBlock x:Name="StatusText" Style="{StaticResource Body}" />
+                <ProgressBar x:Name="StatusBar" Maximum="100" Margin="0,8,0,0" />
+            </StackPanel>
+        </Border>
+    </StackPanel>
+</UserControl>

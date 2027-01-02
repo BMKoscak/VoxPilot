@@ -1,47 +1,38 @@
-using System;
 using System.IO;
 using System.Text;
 
 namespace VoxPilot.Services;
 
 /// <summary>
-/// Local, size-capped log of what the recognizer heard and what VoxPilot did with it
-/// (data\recognition-log.txt). Never leaves the PC; used to diagnose "it didn't understand me".
+/// Optional local log of what was recognised and what VoxPilot did with it, for answering "why did it not understand me".
+/// Off by default, because it contains everything you say while VoxPilot is awake. It never leaves the PC.
 /// </summary>
 public static class RecognitionLog
 {
     private const long MaxBytes = 512 * 1024;
-    private static readonly object Gate = new();
-    private static string? _path;
+    private static readonly Lock Gate = new();
 
-    public static void Init(string dataDir)
-    {
-        try
-        {
-            Directory.CreateDirectory(dataDir);
-            _path = Path.Combine(dataDir, "recognition-log.txt");
-        }
-        catch { _path = null; }
-    }
+    public static bool Enabled { get; set; }
+    public static string FilePath => Path.Combine(AppPaths.Data, "recognition-log.txt");
 
     public static void Write(string line)
     {
-        string? path = _path;
-        if (path == null) return;
+        if (!Enabled) return;
         try
         {
             lock (Gate)
             {
-                var fi = new FileInfo(path);
-                if (fi.Exists && fi.Length > MaxBytes)
-                {
-                    string old = path + ".1";
-                    if (File.Exists(old)) File.Delete(old);
-                    File.Move(path, old);
-                }
-                File.AppendAllText(path, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}  {line.Replace('\n', ' ').Replace('\r', ' ')}{Environment.NewLine}", Encoding.UTF8);
+                var file = new FileInfo(FilePath);
+                if (file.Exists && file.Length > MaxBytes) File.Move(FilePath, FilePath + ".1", overwrite: true);
+                File.AppendAllText(FilePath, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}  {line.ReplaceLineEndings(" ")}{Environment.NewLine}", Encoding.UTF8);
             }
         }
-        catch { }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+
+    public static void Delete()
+    {
+        foreach (string path in new[] { FilePath, FilePath + ".1" })
+            try { File.Delete(path); } catch (IOException) { }
     }
 }

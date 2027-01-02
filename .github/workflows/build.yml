@@ -1,0 +1,112 @@
+name: Build
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Test the speech worker
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm test
+
+      - name: Test the app logic
+        run: dotnet run --project tests/VoxPilot.Tests -c Release
+
+      - name: Build the app
+        run: dotnet build desktop/VoxPilot.Desktop.csproj -c Release -warnaserror
+
+      - name: Render every window
+        shell: pwsh
+        run: |
+          $p = Start-Process desktop/bin/Release/net10.0-windows/VoxPilot.exe -ArgumentList '--screenshots', "$pwd\screenshots" -PassThru -Wait
+          Get-Content screenshots/error.txt -ErrorAction SilentlyContinue
+          exit $p.ExitCode
+
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: screenshots
+          path: screenshots
+
+      - name: Build the installer
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+          scripts/build-release.ps1
+
+      - name: Install it on this clean machine and run the self-test
+        shell: pwsh
+        run: |
+          # Take the developer tools away: users do not have Node.js or .NET.
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
+          Remove-Item Env:DOTNET_ROOT -ErrorAction SilentlyContinue
+          $setup = Start-Process dist\VoxPilot-Setup.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/LOG=install.log' -PassThru -Wait
+          if ($setup.ExitCode -ne 0) { Get-Content install.log -Tail 60; exit 1 }
+          $app = "$env:LOCALAPPDATA\Programs\VoxPilot\app\VoxPilot.exe"
+          $test = Start-Process $app -ArgumentList '--selftest', "$pwd\selftest.txt" -PassThru -Wait
+          Get-Content selftest.txt
+          if ($test.ExitCode -ne 0) { exit 1 }
+
+      - name: Start it normally, then uninstall
+        shell: pwsh
+        run: |
+          $app = "$env:LOCALAPPDATA\Programs\VoxPilot\app\VoxPilot.exe"
+          $p = Start-Process $app -ArgumentList '--background' -PassThru
+          Start-Sleep 12
+          if ($p.HasExited) { Get-Content "$env:LOCALAPPDATA\VoxPilot\crash.log" -ErrorAction SilentlyContinue; throw "VoxPilot closed by itself with code $($p.ExitCode)" }
+          $before = $p.TotalProcessorTime.TotalSeconds
+          Start-Sleep 15
+          $p.Refresh()
+          "Idle processor use: {0:0.00}% of one core, memory {1:0} MB" -f (($p.TotalProcessorTime.TotalSeconds - $before) / 15 * 100), ($p.WorkingSet64 / 1MB) | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
+          if (Test-Path "$env:LOCALAPPDATA\VoxPilot\crash.log") { Get-Content "$env:LOCALAPPDATA\VoxPilot\crash.log"; throw 'There was an error while running' }
+          Start-Process "$env:LOCALAPPDATA\Programs\VoxPilot\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait
+          Start-Sleep 3
+          if (Test-Path $app) { throw 'The uninstaller left the app behind' }
+
+      - name: Update from version 3
+        shell: pwsh
+        run: |
+          # What version 3 left on a computer: settings inside the program folder, its own uninstaller and registry entry.
+          $root = "$env:LOCALAPPDATA\Programs\VoxPilot"
+          Remove-Item "$env:LOCALAPPDATA\VoxPilot" -Recurse -Force -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory "$root\data", "$root\node_modules\old" -Force | Out-Null
+          Set-Content "$root\Uninstall-VoxPilot.exe" 'old'
+          Set-Content "$root\data\desktop_config.json" '{ "ConfigVersion": 4, "ModelId": "whisper-small", "AppNicknames": { "Shortcut:Notepad": "pisarna" } }'
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\VoxPilot'
+          New-Item $key -Force | Out-Null
+          Start-Process dist\VoxPilot-Setup.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait
+          if ((Test-Path $key) -or (Test-Path "$root\Uninstall-VoxPilot.exe") -or (Test-Path "$root\node_modules\old")) { throw 'Parts of version 3 are still there' }
+          $p = Start-Process "$root\app\VoxPilot.exe" -ArgumentList '--background' -PassThru
+          Start-Sleep 8
+          Stop-Process $p -Force
+          $settings = Get-Content "$env:LOCALAPPDATA\VoxPilot\settings.json" -Raw
+          if ($settings -notmatch 'pisarna' -or $settings -notmatch 'whisper-small') { $settings; throw 'The settings of version 3 were lost' }
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: VoxPilot-Setup
+          path: dist

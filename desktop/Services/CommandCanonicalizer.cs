@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
+using VoxPilot.Core;
 
 namespace VoxPilot.Services;
 
@@ -10,7 +11,7 @@ namespace VoxPilot.Services;
 /// "premakni miško malo levo") into one canonical English command ("close tab", "click link 1",
 /// "move mouse left 60") that <see cref="SmartVoiceBrain"/> executes.
 ///
-/// Input must already be <see cref="NativeOsController.NormalizeText"/>-ed (lowercase, no punctuation).
+/// Input must already be <see cref="SpeechText.Normalize"/>-ed (lowercase, no punctuation).
 /// Also repairs small mishearings of known commands with fuzzy matching.
 /// </summary>
 public static class CommandCanonicalizer
@@ -45,8 +46,8 @@ public static class CommandCanonicalizer
             (@"^(?:zapri|zaprite|zapre)\s+(?:ta\s+|trenutni\s+|tale\s+)?zavihek$", "close tab"),
             (@"^(?:zapri|zaprite)\s+(?:vse\s+)?zavihke$", "close all tabs"),
             (@"^(?:zapri|zaprite)\s+" + Num + @"\s+zavih(?:ek|ka|ke|kov)$", "close $1 tabs"),
-            (@"^(?:odpri\s+)?(?:nov|novi)\s+zavihek$", "new tab"),
-            (@"^(?:open\s+)?(?:a\s+)?new\s+tab$", "new tab"),
+            (@"^(?:odpri\s+)?(?:nov|novi)\s+zavihek$|^odpri zavihek$", "new tab"),
+            (@"^(?:open\s+)?(?:a\s+)?new\s+tab$|^open a? ?tab$", "new tab"),
             (@"^(?:naslednji|desni)\s+zavihek$|^(?:go to\s+)?(?:the\s+)?next tab$", "next tab"),
             (@"^(?:prejšnji|prejsnji|levi)\s+zavihek$|^(?:go to\s+)?(?:the\s+)?(?:previous|last) tab$", "previous tab"),
             (@"^(?:ponovno odpri|obnovi|vrni)\s+(?:zaprti\s+)?zavihek$|^(?:reopen|restore)\s+(?:the\s+)?(?:closed\s+|last\s+)?tab$", "reopen tab"),
@@ -211,7 +212,8 @@ public static class CommandCanonicalizer
             {
                 string repairedFirst = RepairWords(s, s.Split(' ').Length, strict ? 0.86 : 0.74);
                 if (repairedFirst != s && ApplyRules(repairedFirst, out bool p2) is string better && !p2) return better;
-                return ruled;
+                // "Odpri nav zavihek" is not an app called "nav zavihek".
+                return strict ? ruled : SoundsLikeFixedCommand(s) ?? ruled;
             }
 
             // Whisper glues words together when people talk fast: "Zaprzavihak", "Odprikrom", "Podispat".
@@ -233,7 +235,7 @@ public static class CommandCanonicalizer
                 foreach (var phrase in KnownPhrases)
                 {
                     if (Math.Abs(phrase.Length - s.Length) > Math.Max(4, phrase.Length / 3)) continue;
-                    double sc = Math.Max(NativeOsController.Similarity(s, phrase), FuzzyPhrase.Similar(s, phrase) - 0.03);
+                    double sc = Math.Max(SpeechText.Similarity(s, phrase), FuzzyPhrase.Similar(s, phrase) - 0.03);
                     if (sc > bestScore) { bestScore = sc; best = phrase; }
                 }
                 if (best != null && bestScore >= fuzzyThreshold)
@@ -262,6 +264,22 @@ public static class CommandCanonicalizer
         }
 
         return s;
+    }
+
+    /// <summary>A longer fixed command that sounds almost the same and starts with the same verb.</summary>
+    private static string? SoundsLikeFixedCommand(string s)
+    {
+        string verb = s.Split(' ')[0];
+        string? best = null;
+        double bestScore = 0.84;
+        foreach (var (text, _) in CommandRescorer.BuiltInPhrases)
+        {
+            string phrase = SpeechText.Normalize(text);
+            if (phrase.Length < 10 || !phrase.Contains(' ') || phrase.Split(' ')[0] != verb) continue;
+            double score = FuzzyPhrase.Similar(s, phrase);
+            if (score > bestScore) { bestScore = score; best = phrase; }
+        }
+        return best != null && ApplyRules(best, out bool payload) is string fixedCommand && !payload ? fixedCommand : null;
     }
 
     private static readonly string[] CommandVerbs =
@@ -399,7 +417,8 @@ public static class CommandCanonicalizer
         (new Regex(@"^od\s+pri(?=\w{2,})", RegexOptions.Compiled), "odpri "),
         (new Regex(@"\b(?:pribeležnic\w*|pribeležnice|pribeleznice|beležnice|beleznice|beležnico|beleznico)\b", RegexOptions.Compiled), "beležnico"),
         // "Poišči …" heard as "Pojihšči", "Pojisti", "Pojšči".
-        (new Regex(@"\b(?:pojihšči|pojihsci|pojišči|pojisci|pojisti|pojšči|pojsci|poišći|poisci)\b", RegexOptions.Compiled), "poišči"),
+        (new Regex(@"\b(?:po[jv]?ihš?či|po[jv]?ihsci|po[jv]i[šs]či|pojisci|pojistir?|pojšči|pojsci|poišći|poisci|povijšči)\b", RegexOptions.Compiled), "poišči"),
+        (new Regex(@"\bje u ura\b", RegexOptions.Compiled), "je ura"),
         (new Regex(@"\b(?:naridi|naredy|naredii)\b", RegexOptions.Compiled), "naredi"),
         (new Regex(@"\b(?:postnitek|posnetk|posneteg)\b", RegexOptions.Compiled), "posnetek"),
         (new Regex(@"\bza\s+slona\b", RegexOptions.Compiled), "zaslona"),
@@ -419,16 +438,33 @@ public static class CommandCanonicalizer
         (new Regex(@"\b(?:tretio|tretju|trečjo|tretjo)\b", RegexOptions.Compiled), "tretjo"),
     };
 
+    /// <summary>
+    /// Commands that Whisper tears apart in a new way every time ("Od pribelejnice", "Po tribe ležnica", "Pokazžište
+    /// vylke", "Odprinol zaviše"), recognised by their skeleton with the spaces taken out.
+    /// </summary>
+    private static readonly (Regex re, string fix)[] TornApart =
+    {
+        (new Regex(@"^(?:od|pod|po|o)[pt]{0,2}ri?e?b[ei]l[a-zčšž]*n(?:ic|jic)[a-z]*$", RegexOptions.Compiled), "odpri beležnico"),
+        (new Regex(@"^poka[zžs]+[išsj]{0,4}(?:t[eyi])?v[iyj]+[a-zšž]*l[a-z]*$", RegexOptions.Compiled), "pokaži številke"),
+        (new Regex(@"^(?:odpri|od|o)?od?pri[mn]?n[oa][a-zž]?z[aouv]*v?i[hšjk]?[a-z]{0,2}$", RegexOptions.Compiled), "odpri nov zavihek"),
+    };
+
     /// <summary>Question words misheard at the start of a sentence ("Poliko je ura?"). Safe on any text.</summary>
     public static string FixQuestionSlips(string norm)
     {
         if (string.IsNullOrEmpty(norm)) return norm;
-        return Regex.Replace(norm, @"^(?:poliko|koljko|koliku|holiko|toliko je ura)\b", m =>
+        return Regex.Replace(norm.Replace("je u ura", "je ura"), @"^(?:poliko|koljko|koliku|holiko|toliko je ura)\b", m =>
             m.Value == "toliko je ura" ? "koliko je ura" : "koliko");
     }
 
     private static string FixSlips(string s)
     {
+        if (s.Length is >= 10 and <= 30 && s.Count(c => c == ' ') is >= 1 and <= 4)
+        {
+            string joined = s.Replace(" ", "");
+            foreach (var (re, fix) in TornApart)
+                if (re.IsMatch(joined)) return fix;
+        }
         s = Regex.Replace(s, @"^(?:pokażište|pokaziste|pokažište|pokazište)\s+(?:viltke|vilke|številke|stevilke)$", "pokaži številke");
         s = Regex.Replace(s, @"^(?:odprj|odpri)\s+(?:belježnico|beljeznico|beležnico|beleznico)$", "odpri beležnico");
         s = Regex.Replace(s, @"^(?:naridi|naredi)\s+(?:posnetek|postnitek)\s+(?:za\s+slona|zaslona)$", "naredi posnetek zaslona");

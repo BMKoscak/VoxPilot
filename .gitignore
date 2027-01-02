@@ -1,27 +1,13 @@
-# Build & runtime caches
 node_modules/
-# Root AI model cache only (a bare "models/" also matched desktop/Models/ on Windows and hid AppConfig.cs)
 /models/
-data/tts_cache/
-data/multilingual_tts/
-data/tmp/
-data/voice_clips/
-data/config.json
-data/desktop_config.json
-data/assistant_schedule.json
-data/eval/
-data/recognition-log.txt
-
-# .NET build artifacts
-desktop/bin/
-desktop/obj/
-installer/bin/
-installer/obj/
-installer/stage/
-installer/payload.zip
-installer-out/
+/data/
+/stage/
+/dist/
+/screenshots/
 bin/
-
-# Release binary is distributed via GitHub Releases (not bloated into git history)
-VoxPilot-Setup.exe
+obj/
 *.log
+*.user
+.vs/
+__pycache__/
+/scripts/wake-training/training/

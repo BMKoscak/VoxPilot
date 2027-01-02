@@ -1,0 +1,51 @@
+<UserControl x:Class="VoxPilot.Views.Pages.ListeningPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:v="clr-namespace:VoxPilot.Views">
+    <StackPanel>
+        <TextBlock Style="{StaticResource Title}" Text="{v:T 'Listening|page'}" />
+
+        <RadioButton x:Name="ModeWake" Style="{StaticResource ChoiceCard}" GroupName="Mode" Checked="Mode_Checked"
+                     Content="{v:T 'Wake phrase'}" Tag="{v:T 'Sleeps until you say the wake phrase. Uses little power.'}" />
+        <RadioButton x:Name="ModePush" Style="{StaticResource ChoiceCard}" GroupName="Mode" Checked="Mode_Checked"
+                     Content="{v:T 'Shortcut only'}" Tag="{v:T 'The microphone stays off until you tap or hold the shortcut. Uses the least power.'}" />
+        <RadioButton x:Name="ModeAlways" Style="{StaticResource ChoiceCard}" GroupName="Mode" Checked="Mode_Checked"
+                     Content="{v:T 'Always listening'}" Tag="{v:T 'Acts on everything it hears. Uses the most power and can react to conversations.'}" />
+
+        <TextBlock Style="{StaticResource Section}" Text="{v:T 'Phrases'}" />
+        <Border Style="{StaticResource Card}">
+            <StackPanel>
+                <TextBlock Style="{StaticResource Body}" Text="{v:T 'Wake phrases'}" />
+                <TextBlock Style="{StaticResource Caption}" Text="{v:T 'Separate them with commas. “Hey Pilot” and “Zbudi se” work best. Your own phrases are less certain and use more power.'}" Margin="0,1,0,7" />
+                <TextBox x:Name="WakeBox" LostFocus="Phrases_LostFocus" AutomationProperties.Name="{v:T 'Wake phrases'}" />
+                <TextBlock Style="{StaticResource Body}" Text="{v:T 'Sleep phrases'}" Margin="0,14,0,6" />
+                <TextBox x:Name="SleepBox" LostFocus="Phrases_LostFocus" AutomationProperties.Name="{v:T 'Sleep phrases'}" />
+            </StackPanel>
+        </Border>
+        <v:SettingRow x:Name="AwakeRow" Icon="&#xE916;" Title="{v:T 'Stay awake after a command'}">
+            <ComboBox x:Name="AwakeBox" Width="170" SelectionChanged="Awake_Changed" />
+        </v:SettingRow>
+
+        <TextBlock Style="{StaticResource Section}" Text="{v:T 'Microphone'}" />
+        <Border Style="{StaticResource Card}">
+            <StackPanel>
+                <ComboBox x:Name="MicBox" SelectionChanged="Mic_Changed" AutomationProperties.Name="{v:T 'Microphone'}" />
+                <TextBlock x:Name="MicHint" Style="{StaticResource Caption}" Margin="0,7,0,0" />
+                <Grid Margin="0,12,0,0" Height="16">
+                    <ProgressBar x:Name="Meter" Maximum="100" Height="8" VerticalAlignment="Center" />
+                    <Canvas><Rectangle x:Name="GateMark" Width="2" Height="16" Fill="{DynamicResource Text}" /></Canvas>
+                </Grid>
+                <TextBlock Style="{StaticResource Caption}" Text="{v:T 'Speak normally: the bar should pass the line. Noise should stay below it.'}" Margin="0,5,0,0" />
+            </StackPanel>
+        </Border>
+        <v:SettingRow Icon="&#xE702;" Title="{v:T 'Prefer the built-in microphone over Bluetooth'}" Hint="{v:T 'Using a Bluetooth headset microphone makes its music sound like a phone call.'}">
+            <CheckBox x:Name="BluetoothSwitch" Style="{StaticResource Switch}" Click="Bluetooth_Click" />
+        </v:SettingRow>
+        <v:SettingRow Icon="&#xE9E9;" Title="{v:T 'Sensitivity'}" Hint="{v:T 'Move right if VoxPilot misses quiet speech.'}">
+            <Slider x:Name="SensitivitySlider" Width="170" Minimum="0" Maximum="100" ValueChanged="Sensitivity_Changed" />
+        </v:SettingRow>
+        <v:SettingRow x:Name="PauseRow" Icon="&#xE769;" Title="{v:T 'Pause that ends a sentence'}">
+            <Slider x:Name="PauseSlider" Width="170" Minimum="300" Maximum="1500" TickFrequency="20" IsSnapToTickEnabled="True" ValueChanged="Pause_Changed" />
+        </v:SettingRow>
+    </StackPanel>
+</UserControl>

@@ -1,0 +1,27 @@
+<UserControl x:Class="VoxPilot.Views.Pages.SystemPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:v="clr-namespace:VoxPilot.Views">
+    <StackPanel>
+        <TextBlock Style="{StaticResource Title}" Text="{v:T 'Look and system'}" />
+        <v:SettingRow Icon="&#xE790;" Title="{v:T 'Theme'}"><ComboBox x:Name="ThemeBox" Width="190" SelectionChanged="Theme_Changed" /></v:SettingRow>
+        <v:SettingRow Icon="&#xF2B7;" Title="{v:T 'Language of this app'}"><ComboBox x:Name="UiLanguageBox" Width="190" SelectionChanged="UiLanguage_Changed" /></v:SettingRow>
+        <v:SettingRow Icon="&#xE7C4;" Title="{v:T 'Position of the pill'}" Hint="{v:T 'You can also drag it.'}"><ComboBox x:Name="PlaceBox" Width="190" SelectionChanged="Place_Changed" /></v:SettingRow>
+        <v:SettingRow Icon="&#xE740;" Title="{v:T 'Hide the pill in full screen'}" Hint="{v:T 'For films, games and presentations. The wake phrase still works.'}"><CheckBox x:Name="FullScreenSwitch" Style="{StaticResource Switch}" Click="Switch_Click" /></v:SettingRow>
+
+        <TextBlock Style="{StaticResource Section}" Text="{v:T 'Shortcuts'}" />
+        <Border x:Name="TakenCard" Style="{StaticResource Card}" Background="{DynamicResource WarnBg}" Visibility="Collapsed"><TextBlock x:Name="TakenText" Style="{StaticResource Body}" /></Border>
+        <v:SettingRow Icon="&#xE720;" Title="{v:T 'Talk'}" Hint="{v:T 'Tap to start or stop. Hold while you speak and let go to run it at once.'}"><ComboBox x:Name="ListenKeyBox" Width="190" SelectionChanged="ListenKey_Changed" /></v:SettingRow>
+        <v:SettingRow x:Name="DictateRow" Icon="&#xE70F;" Title="{v:T 'Dictation on or off'}"><TextBlock x:Name="DictateKey" Style="{StaticResource Body}" /></v:SettingRow>
+        <v:SettingRow Icon="&#xE8EF;" Title="{v:T 'Number everything clickable'}"><TextBlock x:Name="NumbersKey" Style="{StaticResource Body}" /></v:SettingRow>
+
+        <TextBlock Style="{StaticResource Section}" Text="{v:T 'Power and startup'}" />
+        <v:SettingRow Icon="&#xE83F;" Title="{v:T 'Save power on battery'}" Hint="{v:T 'Fewer processor threads and wake checks, and no animation in battery saver.'}"><CheckBox x:Name="PowerSwitch" Style="{StaticResource Switch}" Click="Switch_Click" /></v:SettingRow>
+        <v:SettingRow Icon="&#xE7E8;" Title="{v:T 'Start with Windows'}"><CheckBox x:Name="StartupSwitch" Style="{StaticResource Switch}" Click="Startup_Click" /></v:SettingRow>
+
+        <TextBlock Style="{StaticResource Section}" Text="{v:T 'Privacy and help'}" />
+        <v:SettingRow Icon="&#xE72E;" Title="{v:T 'Keep a log of what was recognised'}" Hint="{v:T 'Helps to find out why a command was misunderstood. It stays on this computer. Switching it off deletes it.'}"><CheckBox x:Name="LogSwitch" Style="{StaticResource Switch}" Click="Log_Click" /></v:SettingRow>
+        <v:SettingRow Icon="&#xE838;" Title="{v:T 'Settings and models folder'}"><Button Content="{v:T 'Open'}" Click="Folder_Click" /></v:SettingRow>
+        <v:SettingRow x:Name="AboutRow" Icon="&#xE946;" Title="VoxPilot"><Button Content="{v:T 'GitHub'}" Click="GitHub_Click" /></v:SettingRow>
+    </StackPanel>
+</UserControl>

@@ -1,150 +1,97 @@
+// Measures recognition on synthetic speech: commands in English and Slovenian, the wake phrase, and ordinary talk that
+// must not wake VoxPilot. Needs internet once (test voices and models); everything is cached in data/eval.
+//   node scripts/eval-voice.js                            the wake phrase
+//   node scripts/eval-voice.js whisper-base parakeet-v3   also compare speech models
+// What a command finally does, including corrections, is measured by tests/VoxPilot.Tests/VoiceEval.cs.
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
-import { MsEdgeTTS, OUTPUT_FORMAT } from 'msedge-tts';
-import { LocalSpeechEngine } from '../src/speech-engine.js';
-import { decodeWavToFloat32 } from '../src/audio-utils.js';
+import { WakeDetector } from '../src/wake.js';
+import { Whisper } from '../src/whisper.js';
+import { Parakeet } from '../src/parakeet.js';
+import { preprocessPcm16k } from '../src/audio.js';
+import { openingSimilarity } from '../src/phonetic.js';
+import { makeClips } from './eval-clips.js';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const ROOT = path.resolve(__dirname, '..');
-const OUT = path.join(ROOT, 'data', 'eval');
+const COMMANDS = {
+  en: ['Open Chrome', 'Open Notepad', 'Close tab', 'Scroll down', 'What time is it', 'Search for recipes', 'Take a screenshot', 'Show numbers', 'Snap left', 'Volume up', 'Open a new tab', 'Set a timer for 5 minutes'],
+  sl: ['Odpri Chrome', 'Odpri beležnico', 'Zapri zavihek', 'Pomakni dol', 'Koliko je ura', 'Poišči recepte', 'Naredi posnetek zaslona', 'Pokaži številke', 'Povečaj glasnost', 'Odpri nov zavihek', 'Naslednja pesem', 'Zapri okno'],
+};
+const WAKE = {
+  en: ['Hey Pilot', 'Hey Pilot, open Chrome', { text: 'Hey Pilot (Slovenian accent)', say: 'Hej pajlot', as: 'sl' }, { text: 'Hey Pilot, open Chrome (Slovenian accent)', say: 'Hej pajlot, oupen krom', as: 'sl' }],
+  sl: ['Zbudi se', 'Zbudi se, odpri Krom'],
+};
+const TALK = {
+  en: ['I will be back in ten minutes', 'The weather was lovely last week', 'Hey, how are you doing today', 'We need to talk about the budget', 'Can you pass me the salt please', 'The pilot episode was great', 'Wait, what did you say', 'They woke up late this morning',
+    'Make a cup of tea and sit down', 'Hey, pass me the pillow', 'I told the pilot about it', 'What a beautiful day outside', 'He would like a quiet room', 'Let me check my calendar', 'High five, well done', 'The bus was late again', 'Look at that bird', 'I think we should wait', 'Happy birthday to you', 'Where did you put the keys'],
+  sl: ['Danes bomo kuhali juho', 'Zamujam na sestanek', 'Kaj pa ti misliš o tem', 'Jutri gremo v hribe', 'Otrok se je zbudil ob šestih', 'Bodi previden na cesti', 'Ali lahko zapreš okno', 'To se mi zdi dobra ideja',
+    'Budilka je zvonila ob sedmih', 'Hej, kako si kaj', 'Zdaj pa res ne vem', 'Zgodi se vsakemu', 'Zdi se mi prav', 'Bodi tiho, prosim', 'Vse je v redu', 'Pridi sem za trenutek', 'Kje so moji ključi', 'Dober dan, kako ste', 'Pilot je pristal v megli', 'Nocoj gledamo film'],
+};
+const WAKE_PHRASES = ['hey pilot', 'zbudi se']; // what VoxPilot listens for by default
+const OPENING = 41600;
 
-const PHRASES = [
-  { lang: 'en', voice: 'en-US-JennyNeural', text: 'Open Chrome' },
-  { lang: 'en', voice: 'en-US-JennyNeural', text: 'Open Notepad' },
-  { lang: 'en', voice: 'en-US-JennyNeural', text: 'Close tab' },
-  { lang: 'en', voice: 'en-US-JennyNeural', text: 'Scroll down' },
-  { lang: 'en', voice: 'en-US-JennyNeural', text: 'What time is it' },
-  { lang: 'en', voice: 'en-US-JennyNeural', text: 'Search for recipes' },
-  { lang: 'en', voice: 'en-US-GuyNeural', text: 'Open calculator' },
-  { lang: 'en', voice: 'en-US-GuyNeural', text: 'Take a screenshot' },
-  { lang: 'sl', voice: 'sl-SI-PetraNeural', text: 'Odpri Chrome' },
-  { lang: 'sl', voice: 'sl-SI-PetraNeural', text: 'Odpri beležnico' },
-  { lang: 'sl', voice: 'sl-SI-PetraNeural', text: 'Zapri zavihek' },
-  { lang: 'sl', voice: 'sl-SI-PetraNeural', text: 'Pomakni dol' },
-  { lang: 'sl', voice: 'sl-SI-PetraNeural', text: 'Koliko je ura' },
-  { lang: 'sl', voice: 'sl-SI-PetraNeural', text: 'Poišči recepte' },
-  { lang: 'sl', voice: 'sl-SI-RokNeural', text: 'Odpri kalkulator' },
-  { lang: 'sl', voice: 'sl-SI-RokNeural', text: 'Naredi posnetek zaslona' },
-  { lang: 'sl', voice: 'sl-SI-RokNeural', text: 'Zbudi se' },
-  { lang: 'sl', voice: 'sl-SI-PetraNeural', text: 'Pokaži številke' }
-];
+const percent = (n, total) => `${n}/${total} (${((100 * n) / Math.max(1, total)).toFixed(1)}%)`;
+async function timed(times, run) { const at = performance.now(); const result = await run(); times.push(Math.round(performance.now() - at)); return result; }
+const median = (values) => values.sort((a, b) => a - b)[Math.floor(values.length / 2)];
 
-const MODES = [
-  { name: 'auto-en-only', language: 'auto', autoLanguages: ['en'] },
-  { name: 'auto-en-sl', language: 'auto', autoLanguages: ['en', 'sl'] },
-  { name: 'forced-sl', language: 'sl', autoLanguages: ['en', 'sl'] },
-  { name: 'forced-en', language: 'en', autoLanguages: ['en', 'sl'] }
-];
-
-function run(cmd, args) {
-  return new Promise((resolve, reject) => {
-    const p = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'] });
-    let err = '';
-    p.stderr.on('data', (d) => { err += d; });
-    p.on('close', (code) => code === 0 ? resolve() : reject(new Error(err || `${cmd} exited ${code}`)));
-  });
+// --clips folder [talk]: only write the spoken commands (or ordinary talk) as 16-bit PCM, for the end-to-end test in
+// tests/VoxPilot.Tests.
+if (process.argv[2] === '--clips') {
+  const folder = process.argv[3];
+  await fs.mkdir(folder, { recursive: true });
+  const list = [];
+  for (const c of await makeClips(process.argv[4] === 'talk' ? TALK : COMMANDS, { speeds: [1, 1.2], fans: [0.01] })) {
+    const file = `${list.length}.pcm`;
+    await fs.writeFile(path.join(folder, file), Buffer.from(Int16Array.from(c.pcm, (v) => Math.max(-32768, Math.min(32767, v * 32767))).buffer));
+    list.push({ file, text: c.text, lang: c.lang, who: `${c.who} x${c.speed}` });
+  }
+  await fs.writeFile(path.join(folder, 'clips.json'), JSON.stringify(list, null, 1));
+  console.log(`${list.length} clips in ${folder}`);
+  process.exit(0);
 }
 
-async function synth(phrase, wavPath) {
-  const dir = path.dirname(wavPath);
-  await fs.mkdir(dir, { recursive: true });
-  const mp3Path = wavPath.replace(/\.wav$/i, '.mp3');
-  const edge = new MsEdgeTTS({ connectionTimeoutMs: 8000, synthesisTimeoutMs: 15000 });
-  await edge.setMetadata(phrase.voice, OUTPUT_FORMAT.AUDIO_24KHZ_96KBITRATE_MONO_MP3);
-  const { audioFilePath } = await edge.toFile(dir, phrase.text, { rate: '+0%' });
-  edge.close();
-  await fs.rename(audioFilePath, mp3Path).catch(async () => {
-    await fs.copyFile(audioFilePath, mp3Path);
-  });
-  await run('ffmpeg', ['-y', '-i', mp3Path, '-ac', '1', '-ar', '16000', wavPath]);
+const report = [];
+
+{
+  const detector = await WakeDetector.load();
+  const times = [], false_ = [];
+  const heard = {};
+  for (const c of await makeClips(WAKE)) {
+    const r = await timed(times, () => detector.check(c.pcm.subarray(0, OPENING), WAKE_PHRASES));
+    (heard[c.text] ??= []).push(r.heard);
+  }
+  const talk = await makeClips(TALK, { speeds: [1.1], fans: [0.01] });
+  for (const c of talk) {
+    const r = await detector.check(c.pcm.subarray(0, OPENING), WAKE_PHRASES);
+    if (r.heard) false_.push(`${c.text} (${r.phrase} ${r.score})`);
+  }
+  await detector.dispose();
+  const yes = Object.values(heard).flat();
+  report.push(`wake phrase heard: ${percent(yes.filter(Boolean).length, yes.length)}, woken by other talk: ${percent(false_.length, talk.length)}, median ${median(times)} ms`);
+  for (const [text, list] of Object.entries(heard)) report.push(`  ${text}: ${percent(list.filter(Boolean).length, list.length)}`);
+  for (const f of false_) console.log(`woken by: ${f}`);
 }
 
-function norm(s) {
-  return (s || '').toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
-}
-
-function hit(expected, got) {
-  const e = norm(expected);
-  const g = norm(got);
-  if (!g) return false;
-  if (g.includes(e) || e.includes(g)) return true;
-  const ew = new Set(e.split(' '));
-  const gw = g.split(' ');
-  const overlap = gw.filter((w) => ew.has(w)).length;
-  return overlap >= Math.max(1, Math.ceil(ew.size * 0.6));
-}
-
-async function main() {
-  await fs.mkdir(OUT, { recursive: true });
-  const speech = new LocalSpeechEngine(null);
-  speech.on('status', (st) => {
-    if (st.detail) process.stdout.write(`  ${st.detail}\n`);
-  });
-
-  const modelId = process.argv[2] || 'whisper-base';
-  console.log(`Loading ${modelId}...`);
-  await speech.ensureModel(modelId, false);
-
-  const clips = [];
-  for (const phrase of PHRASES) {
-    const slug = `${phrase.lang}_${phrase.voice.split('-').pop()}_${norm(phrase.text).replace(/\s+/g, '_')}`;
-    const wavPath = path.join(OUT, `${slug}.wav`);
-    try {
-      await fs.access(wavPath);
-    } catch {
-      process.stdout.write(`synth ${phrase.lang}: ${phrase.text}\n`);
-      await synth(phrase, wavPath);
+for (const id of process.argv.slice(2)) {
+  const model = id === 'parakeet-v3' ? await Parakeet.load(2) : await Whisper.load(id, 2);
+  for (const lang of ['en', 'sl']) {
+    const set = await makeClips({ [lang]: COMMANDS[lang] });
+    const times = [];
+    let right = 0;
+    for (const c of set) {
+      const startedAt = Date.now();
+      const text = model instanceof Whisper
+        ? (await model.transcribe(c.pcm, { autoLanguages: ['en', 'sl'] })).text
+        : await model.transcribe(preprocessPcm16k(c.pcm).pcm, ['en', 'sl']);
+      times.push(Date.now() - startedAt);
+      // Same tolerance as the app, which matches commands by sound.
+      if (openingSimilarity(text, c.text) >= 0.86) right++;
+      else console.log(`${id} ${lang} "${c.text}" -> "${text}"`);
     }
-    const buf = await fs.readFile(wavPath);
-    clips.push({ phrase, pcm: decodeWavToFloat32(buf, 16000) });
+    report.push(`${id} ${lang} commands: ${percent(right, set.length)}, median ${median(times)} ms`);
   }
-
-  const summary = [];
-  for (const mode of MODES) {
-    let ok = 0;
-    let slOk = 0;
-    let slN = 0;
-    let enOk = 0;
-    let enN = 0;
-    let ms = 0;
-    console.log(`\n=== ${mode.name} / ${modelId} ===`);
-    for (const clip of clips) {
-      const t0 = Date.now();
-      const res = await speech.transcribePcm16k(clip.pcm, {
-        modelId,
-        language: mode.language,
-        autoLanguages: mode.autoLanguages,
-        ecoMode: false,
-        promptMode: 'lang'
-      });
-      const latency = Date.now() - t0;
-      ms += latency;
-      const matched = hit(clip.phrase.text, res.text);
-      if (matched) ok++;
-      if (clip.phrase.lang === 'sl') { slN++; if (matched) slOk++; }
-      else { enN++; if (matched) enOk++; }
-      console.log(`${matched ? 'OK ' : 'MISS'} [${clip.phrase.lang}->${res.detectedLanguage}] "${clip.phrase.text}" => "${res.text}" (${latency} ms)`);
-    }
-    summary.push({
-      mode: mode.name,
-      modelId,
-      ok,
-      total: clips.length,
-      en: `${enOk}/${enN}`,
-      sl: `${slOk}/${slN}`,
-      avgMs: Math.round(ms / clips.length)
-    });
-  }
-
-  console.log('\nSUMMARY');
-  for (const row of summary) {
-    console.log(`${row.mode}: ${row.ok}/${row.total}  EN ${row.en}  SL ${row.sl}  avg ${row.avgMs} ms`);
-  }
+  await model.dispose();
 }
 
-main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+console.log(`\nRESULTS (2 threads, ${process.platform} ${process.arch})`);
+for (const line of report) console.log(line);
+if (process.env.GITHUB_STEP_SUMMARY) await fs.appendFile(process.env.GITHUB_STEP_SUMMARY, `### Voice evaluation\n\n${report.map((l) => `- ${l}`).join('\n')}\n`);
