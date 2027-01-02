@@ -1,6 +1,6 @@
 // Test speech for scripts/eval-voice.js, made on this computer by free Piper voices (downloaded once from GitHub).
 import fs from 'node:fs/promises';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
@@ -61,19 +61,27 @@ function random(seed) {
   return () => { a = (a + 0x6D2B79F5) >>> 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
 
-async function speech(text, speaker, speed) {
-  const name = `${speaker.model}-${speaker.sid ?? 0}-${speaker.pitch ?? 1}-${speed}-${Buffer.from(text).toString('hex').slice(0, 120)}.f32`;
-  const file = path.join(CACHE, 'clips', name);
-  try {
-    const raw = await fs.readFile(file);
-    return new Float32Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.length));
-  } catch { /* not made yet */ }
-  const tts = await voice(speaker.model);
-  const made = tts.generate({ text, sid: speaker.sid ?? 0, speed, enableExternalBuffer: false });
-  const pcm = resample(made.samples, (made.sampleRate / 16000) * (speaker.pitch ?? 1));
-  await fs.mkdir(path.dirname(file), { recursive: true });
-  await fs.writeFile(file, Buffer.from(pcm.buffer));
-  return pcm;
+const cacheFile = ({ text, speaker, speed }) => path.join(CACHE, 'clips',
+  `${speaker.model}-${speaker.sid ?? 0}-${speaker.pitch ?? 1}-${speed}-${Buffer.from(text).toString('hex').slice(0, 120)}.f32`);
+
+async function speak(line) {
+  const tts = await voice(line.speaker.model);
+  const made = tts.generate({ text: line.text, sid: line.speaker.sid ?? 0, speed: line.speed, enableExternalBuffer: false });
+  const pcm = resample(made.samples, (made.sampleRate / 16000) * (line.speaker.pitch ?? 1));
+  await fs.writeFile(cacheFile(line), Buffer.from(pcm.buffer));
+}
+
+/** Made in a process of its own: on Windows the voices and the recognisers need different onnxruntime.dll files. */
+async function speakMissing(lines) {
+  const missing = lines.filter((line) => !existsSync(cacheFile(line)));
+  if (!missing.length) return;
+  await fs.mkdir(path.join(CACHE, 'clips'), { recursive: true });
+  execFileSync(process.execPath, [fileURLToPath(import.meta.url), '--speak'], { input: JSON.stringify(missing), stdio: ['pipe', 'inherit', 'ignore'] });
+}
+
+async function speech(line) {
+  const raw = await fs.readFile(cacheFile(line));
+  return new Float32Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.length));
 }
 
 /**
@@ -81,27 +89,32 @@ async function speech(text, speaker, speed) {
  * A phrase is a text, or { text, say, as } when another language's voice says it with an accent.
  */
 export async function makeClips(groups, { speeds = [1, 1.25], fans = [0.002, 0.03] } = {}) {
+  const lines = Object.entries(groups).flatMap(([lang, phrases]) => phrases.flatMap((phrase) => {
+    const { text, say = text, as = lang } = typeof phrase === 'string' ? { text: phrase } : phrase;
+    return SPEAKERS[as].flatMap((speaker) => speeds.map((speed) => ({ lang, name: text, text: say, speaker, speed })));
+  }));
+  await speakMissing(lines);
+
   const clips = [];
   let seed = 1;
-  for (const [lang, phrases] of Object.entries(groups)) {
-    for (const phrase of phrases) {
-      const { text, say = text, as = lang } = typeof phrase === 'string' ? { text: phrase } : phrase;
-      for (const speaker of SPEAKERS[as]) for (const speed of speeds) {
-        const spoken = await speech(say, speaker, speed);
-        for (const fan of fans) {
-          const noise = random(seed++);
-          const pcm = new Float32Array(spoken.length + 16000); // half a second of room before and after
-          let peak = 0;
-          for (const v of spoken) peak = Math.max(peak, Math.abs(v));
-          let hum = 0;
-          for (let i = 0; i < pcm.length; i++) {
-            hum = 0.9 * hum + (noise() - 0.5) * fan;
-            pcm[i] = hum + (((spoken[i - 8000] ?? 0) / peak) * 0.35);
-          }
-          clips.push({ lang, text, pcm, who: `${speaker.model.slice(0, 11)}${speaker.sid ?? ''}x${speaker.pitch ?? 1}`, speed, fan });
-        }
+  for (const line of lines) {
+    const spoken = await speech(line);
+    for (const fan of fans) {
+      const noise = random(seed++);
+      const pcm = new Float32Array(spoken.length + 16000); // half a second of room before and after
+      let peak = 0;
+      for (const v of spoken) peak = Math.max(peak, Math.abs(v));
+      let hum = 0;
+      for (let i = 0; i < pcm.length; i++) {
+        hum = 0.9 * hum + (noise() - 0.5) * fan;
+        pcm[i] = hum + (((spoken[i - 8000] ?? 0) / peak) * 0.35);
       }
+      const { model, sid = '', pitch = 1 } = line.speaker;
+      clips.push({ lang: line.lang, text: line.name, pcm, who: `${model.slice(0, 11)}${sid}x${pitch}`, speed: line.speed, fan });
     }
   }
   return clips;
 }
+
+if (process.argv[2] === '--speak' && process.argv[1] === fileURLToPath(import.meta.url))
+  for (const line of JSON.parse(readFileSync(0, 'utf8'))) await speak(line);

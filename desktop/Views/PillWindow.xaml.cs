@@ -66,14 +66,21 @@ public partial class PillWindow : Window
         Pill.MouseLeave += (_, _) => Render(animate: true);
         SourceInitialized += OnSourceInitialized;
         Loaded += (_, _) => { Render(animate: false); Place(); _fullScreenCheck.Start(); };
-        Closed += (_, _) => { foreach (int id in new[] { HotkeyListen, HotkeyDictate, HotkeyNumbers }) NativeOsController.UnregisterHotKey(_hwnd, id); };
+        Closed += (_, _) =>
+        {
+            foreach (var timer in new[] { _calmDown, _holdPoll, _fullScreenCheck }) timer.Stop();
+            foreach (int id in new[] { HotkeyListen, HotkeyDictate, HotkeyNumbers }) NativeOsController.UnregisterHotKey(_hwnd, id);
+            UiText.LanguageChanged -= OnLanguage;
+        };
 
         _host.ViewChanged += v => Dispatcher.BeginInvoke(() => OnView(v));
         _host.LevelChanged += OnLevel;
         _host.ConfigChanged += () => Dispatcher.BeginInvoke(() => { RegisterHotkeys(); Render(animate: false); Place(); });
         _host.Watcher.DisplayChanged += () => Dispatcher.BeginInvoke(Place);
-        UiText.LanguageChanged += () => Render(animate: false);
+        UiText.LanguageChanged += OnLanguage;
     }
+
+    private void OnLanguage() => Render(animate: false);
 
     #region Window plumbing, shortcuts, position
 
