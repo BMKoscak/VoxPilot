@@ -66,7 +66,7 @@ public static class ThemeService
         var p = dark
             ? new Dictionary<string, Color>
             {
-                ["Bg"] = Rgb(0x202020), ["Card"] = Rgb(0x2B2B2B), ["CardHover"] = Rgb(0x323232), ["Stroke"] = Rgb(0x3A3A3A),
+                ["Bg"] = Rgb(0x202020), ["CardBg"] = Rgb(0x2B2B2B), ["CardHover"] = Rgb(0x323232), ["Stroke"] = Rgb(0x3A3A3A),
                 ["Control"] = Rgb(0x373737), ["ControlHover"] = Rgb(0x3E3E3E), ["ControlPressed"] = Rgb(0x313131), ["ControlStroke"] = Rgb(0x484848),
                 ["ControlEdge"] = Rgb(0x9A9A9A), ["Input"] = Rgb(0x2D2D2D), ["Subtle"] = Argb(0x0FFFFFFF), ["SubtleHover"] = Argb(0x18FFFFFF),
                 ["Text"] = Colors.White, ["Text2"] = Rgb(0xC8C8C8), ["Text3"] = Rgb(0x9D9D9D),
@@ -76,7 +76,7 @@ public static class ThemeService
             }
             : new Dictionary<string, Color>
             {
-                ["Bg"] = Rgb(0xF3F3F3), ["Card"] = Rgb(0xFBFBFB), ["CardHover"] = Rgb(0xF6F6F6), ["Stroke"] = Rgb(0xE5E5E5),
+                ["Bg"] = Rgb(0xF3F3F3), ["CardBg"] = Rgb(0xFBFBFB), ["CardHover"] = Rgb(0xF6F6F6), ["Stroke"] = Rgb(0xE5E5E5),
                 ["Control"] = Rgb(0xFEFEFE), ["ControlHover"] = Rgb(0xF7F7F7), ["ControlPressed"] = Rgb(0xF2F2F2), ["ControlStroke"] = Rgb(0xD1D1D1),
                 ["ControlEdge"] = Rgb(0x868686), ["Input"] = Colors.White, ["Subtle"] = Argb(0x09000000), ["SubtleHover"] = Argb(0x10000000),
                 ["Text"] = Rgb(0x1A1A1A), ["Text2"] = Rgb(0x5D5D5D), ["Text3"] = Rgb(0x767676),
@@ -97,7 +97,7 @@ public static class ThemeService
         Color bg = SystemColors.WindowColor, text = SystemColors.WindowTextColor, hi = SystemColors.HighlightColor, onHi = SystemColors.HighlightTextColor;
         IsDark = Luminance(bg) < 0.5;
         var p = new Dictionary<string, Color>();
-        foreach (string k in new[] { "Bg", "Card", "CardHover", "Control", "ControlHover", "ControlPressed", "Input", "Pill", "Popup", "OnStatus", "Subtle", "WarnBg" }) p[k] = bg;
+        foreach (string k in new[] { "Bg", "CardBg", "CardHover", "Control", "ControlHover", "ControlPressed", "Input", "Pill", "Popup", "OnStatus", "Subtle", "WarnBg" }) p[k] = bg;
         foreach (string k in new[] { "Stroke", "ControlStroke", "ControlEdge", "PillStroke", "Text", "Text2", "Text3", "Good", "Warn", "Bad" }) p[k] = text;
         foreach (string k in new[] { "Accent", "AccentHover", "AccentPressed" }) p[k] = hi;
         p["AccentSoft"] = p["SubtleHover"] = bg;

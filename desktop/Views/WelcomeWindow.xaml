@@ -56,7 +56,7 @@
             </Grid>
         </ScrollViewer>
 
-        <Border Grid.Row="1" Background="{DynamicResource Card}" BorderBrush="{DynamicResource Stroke}" BorderThickness="0,1,0,0" Padding="24,16">
+        <Border Grid.Row="1" Background="{DynamicResource CardBg}" BorderBrush="{DynamicResource Stroke}" BorderThickness="0,1,0,0" Padding="24,16">
             <DockPanel LastChildFill="False">
                 <TextBlock x:Name="StepText" Style="{StaticResource Caption}" VerticalAlignment="Center" />
                 <Button x:Name="NextButton" DockPanel.Dock="Right" Style="{StaticResource AccentButton}" MinWidth="110" Click="Next_Click" IsDefault="True" />
