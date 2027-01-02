@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Plain console program without packages: runs the logic of the app on any system, no Windows needed. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../desktop/Core/*.cs" Link="App/%(Filename)%(Extension)" />
+    <Compile Include="../../desktop/Models/*.cs" Link="App/%(Filename)%(Extension)" />
+    <Compile Include="../../desktop/Services/AppMatcher.cs;../../desktop/Services/AppPaths.cs;../../desktop/Services/AssistantSkills.cs;../../desktop/Services/CommandCanonicalizer.cs;../../desktop/Services/CommandCatalog.cs;../../desktop/Services/CommandRescorer.cs;../../desktop/Services/FuzzyPhrase.cs;../../desktop/Services/RecognitionLog.cs;../../desktop/Services/SmartVoiceBrain.cs;../../desktop/Services/SpeechWorkerClient.cs;../../desktop/Services/SpokenReplies.cs;../../desktop/Services/UiText.cs;../../desktop/Services/UiText.Slovenian.cs" Link="App/%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

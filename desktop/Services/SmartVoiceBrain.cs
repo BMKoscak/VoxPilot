@@ -1,11 +1,11 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
+using VoxPilot.Core;
 using VoxPilot.Models;
 
 namespace VoxPilot.Services;
@@ -24,7 +24,6 @@ public class BrainDecision
     public string ActionCategory { get; set; } = "None";
     public string StatusFeedback { get; set; } = "";
     public string TalkbackText { get; set; } = "";
-    public string AgentGlowLabel { get; set; } = "";
     public ListeningState? NewListeningState { get; set; }
     public ContextMode? NewContextMode { get; set; }
     public OverlayRequest OverlayChange { get; set; } = OverlayRequest.None;
@@ -38,16 +37,14 @@ public class BrainDecision
 }
 
 /// <summary>
-/// Universal Context-Aware Windows Voice Agent:
-///  - Localized natural human talkback replies in the active / auto-detected language
-///  - Emits Claude Computer-Use style AgentGlowLabel ("VoxPilot is using ...") on every computer action
-///  - Handles universal workflows: Google Docs/Sheets/Slides, Email composition, New Map/Folder, New File/Document,
-///    Contextual pointer ("Open this", "Click that"), UIAutomation click-by-name, multi-step chained commands,
-///    Smart Auto-Type vs OS Control, and Standby/Wake lifecycle.
+/// Turns a transcript into an action. Order matters: standby gate, sleep phrases, chained steps, modes, overlays,
+/// workflows (folders, files, Google Docs, email), dictation, macros, assistant skills, system commands, and last the
+/// name of an app or a button on screen. Only talks to Windows through <see cref="ISystemActions"/>, so the whole
+/// command set is covered by tests.
 /// </summary>
 public class SmartVoiceBrain
 {
-    private readonly NativeOsController _os;
+    private readonly ISystemActions _os;
 
     public bool IsNumbersOverlayVisible { get; set; }
     public bool IsGridOverlayVisible { get; set; }
@@ -55,19 +52,19 @@ public class SmartVoiceBrain
     /// <summary>Phone-assistant skills: time, timers, alarms, reminders, weather, maths, conversions, small talk.</summary>
     public AssistantSkills Skills { get; }
 
-    public SmartVoiceBrain(NativeOsController os, string dataDir)
+    public SmartVoiceBrain(ISystemActions os, string dataDir)
     {
         _os = os;
-        Skills = new AssistantSkills(dataDir);
+        Skills = new AssistantSkills(dataDir, os.ReadBattery);
     }
 
     public BrainDecision ProcessUtterance(string rawTranscript, ListeningState currentState, AppConfig config, FocusContextInfo focus)
     {
         string trimmed = (rawTranscript ?? "").Trim();
-        string norm = CommandCanonicalizer.FixQuestionSlips(NativeOsController.NormalizeText(trimmed));
+        string norm = CommandCanonicalizer.FixQuestionSlips(SpeechText.Normalize(trimmed));
         if (norm.StartsWith("koliko") && Regex.IsMatch(trimmed, @"^\W*(?:poliko|koljko|koliku|holiko|toliko je ura)\b", RegexOptions.IgnoreCase))
             trimmed = Regex.Replace(trimmed, @"^(\W*)(?:poliko|koljko|koliku|holiko|toliko(?= je ura))", "$1Koliko", RegexOptions.IgnoreCase);
-        var loc = UiLocalizationService.Get(config.EffectiveUiLanguage);
+        var loc = SpokenReplies.For(config.ReplyLanguage);
 
         if (string.IsNullOrWhiteSpace(norm))
         {
@@ -87,16 +84,15 @@ public class SmartVoiceBrain
             if (wake.end >= 0)
             {
                 string remainder = StripLeadingFillers(string.Join(" ", tokens.Skip(wake.end).Select(t => t.raw)));
-                if (string.IsNullOrWhiteSpace(NativeOsController.NormalizeText(remainder)))
+                if (string.IsNullOrWhiteSpace(SpeechText.Normalize(remainder)))
                 {
                     return new BrainDecision
                     {
                         Handled = true,
                         ActionCategory = "Wake",
                         NewListeningState = ListeningState.Listening,
-                        StatusFeedback = loc.Listening,
-                        TalkbackText = loc.ReplyAwake,
-                        AgentGlowLabel = "VoxPilot is awake and listening"
+                        StatusFeedback = "Listening",
+                        TalkbackText = loc.Awake
                     };
                 }
 
@@ -109,7 +105,7 @@ public class SmartVoiceBrain
             {
                 Handled = false,
                 ActionCategory = "StandbyIgnored",
-                StatusFeedback = $"{loc.Standby} (\"{Truncate(trimmed, 26)}\")"
+                StatusFeedback = ""
             };
         }
 
@@ -117,15 +113,14 @@ public class SmartVoiceBrain
         // a command ("zbudi se" → alarm skill); just confirm.
         {
             var wakeAgain = MatchWakePhrase(tokens, config, maxLeadWords: 1);
-            if (wakeAgain.end >= 0 && string.IsNullOrWhiteSpace(NativeOsController.NormalizeText(
-                    StripLeadingFillers(string.Join(" ", tokens.Skip(wakeAgain.end).Select(t => t.raw))))))
+            if (wakeAgain.end >= 0)
             {
-                return new BrainDecision
-                {
-                    Handled = true,
-                    ActionCategory = "Wake",
-                    StatusFeedback = loc.Listening
-                };
+                string remainder = StripLeadingFillers(string.Join(" ", tokens.Skip(wakeAgain.end).Select(t => t.raw)));
+                string rest = SpeechText.Normalize(remainder);
+                if (string.IsNullOrWhiteSpace(rest))
+                    return new BrainDecision { Handled = true, ActionCategory = "Wake", StatusFeedback = "Listening" };
+                // "Hey Pilot, open Chrome" while awake. Other text after it is left alone: it may be dictation.
+                if (CommandCanonicalizer.IsExactCommand(rest)) return ProcessUtterance(remainder, currentState, config, focus);
             }
         }
 
@@ -136,7 +131,7 @@ public class SmartVoiceBrain
         {
             if (string.IsNullOrWhiteSpace(sleep)) continue;
             int end = FuzzyPhrase.FindPhrase(tokens.Select(t => t.norm).ToList(), sleep, PhraseThreshold(sleep) + 0.04, maxLeadWords: 1);
-            if (end >= 0 && string.IsNullOrWhiteSpace(NativeOsController.NormalizeText(
+            if (end >= 0 && string.IsNullOrWhiteSpace(SpeechText.Normalize(
                     StripLeadingFillers(string.Join(" ", tokens.Skip(end).Select(t => t.raw))))))
             {
                 return new BrainDecision
@@ -145,8 +140,8 @@ public class SmartVoiceBrain
                     ActionCategory = "Standby",
                     NewListeningState = ListeningState.Standby,
                     OverlayChange = OverlayRequest.HideAll,
-                    StatusFeedback = loc.StandbyBanner,
-                    TalkbackText = loc.ReplyStandby
+                    StatusFeedback = "Sleeping until you say the wake phrase",
+                    TalkbackText = loc.Standby
                 };
             }
         }
@@ -171,13 +166,9 @@ public class SmartVoiceBrain
             string appPart = chainedAppWrite.Groups[1].Value.Trim();
             string textPart = chainedAppWrite.Groups[2].Value.Trim();
             var step1 = ProcessUtterance($"open {appPart}", ListeningState.Listening, config, focus);
-            Task.Run(async () =>
-            {
-                await Task.Delay(1150);
-                _os.TypeUnicodeString(FormatDictatedText(textPart, config.AutoCapitalizeDictation) + " ", false);
-            });
-            step1.StatusFeedback = $"{step1.StatusFeedback} + typing \"{Truncate(textPart, 26)}\"";
-            step1.AgentGlowLabel = $"VoxPilot is opening {appPart} & writing your text...";
+            // Waits for the app's window instead of a fixed second, so the text lands in the right place on slow laptops.
+            _os.TypeIntoNextWindow(FormatDictatedText(textPart, config.AutoCapitalizeDictation) + " ");
+            step1.StatusFeedback = $"{step1.StatusFeedback}, then typing";
             return step1;
         }
 
@@ -191,7 +182,6 @@ public class SmartVoiceBrain
                 var first = ProcessUtterance(parts[0], ListeningState.Listening, config, focus);
                 first.FollowUpUtterances = parts.Skip(1).ToList();
                 first.FollowUpDelayMs = OpensSomething(parts[0]) ? 1600 : 450;
-                first.StatusFeedback = $"[1/{parts.Count}] {first.StatusFeedback}";
                 return first;
             }
         }
@@ -199,13 +189,13 @@ public class SmartVoiceBrain
         // ==========================================================
         // 4. MODE SWITCHING
         // ==========================================================
-        string lang = config.EffectiveUiLanguage;
+        string lang = config.ReplyLanguage;
         if (Regex.IsMatch(cmd, @"^(smart mode|auto mode|smart context)$"))
         {
             return new BrainDecision
             {
                 Handled = true, ActionCategory = "Command", NewContextMode = ContextMode.Auto,
-                StatusFeedback = UiText.T("Smart Auto Context enabled", lang), TalkbackText = UiText.T("Smart mode.", lang)
+                StatusFeedback = "Smart mode", TalkbackText = UiText.T("Smart mode.", lang)
             };
         }
         if (Regex.IsMatch(cmd, @"^(dictation mode|dictation only|force dictation|start dictation|modo dictado|diktiermodus)$"))
@@ -213,7 +203,7 @@ public class SmartVoiceBrain
             return new BrainDecision
             {
                 Handled = true, ActionCategory = "Command", NewContextMode = ContextMode.DictationOnly,
-                StatusFeedback = UiText.T("Dictation-Only Mode", lang), TalkbackText = UiText.T("Dictation mode.", lang)
+                StatusFeedback = "Dictation mode", TalkbackText = UiText.T("Dictation mode.", lang)
             };
         }
         if (Regex.IsMatch(cmd, @"^(command mode|commands only|stop dictation|modo comando|befehlsmodus)$"))
@@ -221,7 +211,7 @@ public class SmartVoiceBrain
             return new BrainDecision
             {
                 Handled = true, ActionCategory = "Command", NewContextMode = ContextMode.CommandOnly,
-                StatusFeedback = UiText.T("Command-Only Mode", lang), TalkbackText = UiText.T("Command mode.", lang)
+                StatusFeedback = "Commands only", TalkbackText = UiText.T("Command mode.", lang)
             };
         }
 
@@ -233,8 +223,7 @@ public class SmartVoiceBrain
             return new BrainDecision
             {
                 Handled = true, ActionCategory = "Command", OverlayChange = OverlayRequest.ShowNumbers,
-                StatusFeedback = loc.ReplyNumbersUp, TalkbackText = loc.ReplyNumbersUp,
-                AgentGlowLabel = "VoxPilot is inspecting clickable UI controls..."
+                StatusFeedback = "Say a number to click it", TalkbackText = loc.NumbersUp
             };
         }
         if (Regex.IsMatch(cmd, @"^(show grid|mouse grid|grid|open grid|raster anzeigen|mostrar cuadrícula)$"))
@@ -242,8 +231,7 @@ public class SmartVoiceBrain
             return new BrainDecision
             {
                 Handled = true, ActionCategory = "Command", OverlayChange = OverlayRequest.ShowGrid,
-                StatusFeedback = loc.ReplyGridUp, TalkbackText = loc.ReplyGridUp,
-                AgentGlowLabel = "VoxPilot is projecting the screen mouse grid..."
+                StatusFeedback = "Say 1 to 9 to click that area", TalkbackText = loc.GridUp
             };
         }
         if (Regex.IsMatch(cmd, @"^(hide numbers|hide grid|close overlay|cancel overlay|hide)$") &&
@@ -252,7 +240,7 @@ public class SmartVoiceBrain
             return new BrainDecision
             {
                 Handled = true, ActionCategory = "Command", OverlayChange = OverlayRequest.HideAll,
-                StatusFeedback = "Hid screen overlay"
+                StatusFeedback = "Hidden"
             };
         }
 
@@ -263,8 +251,7 @@ public class SmartVoiceBrain
             return new BrainDecision
             {
                 Handled = ok, ActionCategory = "Command", OverlayChange = OverlayRequest.HideAll,
-                StatusFeedback = clickMsg, TalkbackText = string.Format(loc.ReplyClicked, $"#{spokenNumber.Value}"),
-                AgentGlowLabel = $"VoxPilot is clicking UI control #{spokenNumber.Value}..."
+                StatusFeedback = clickMsg, TalkbackText = string.Format(loc.Clicked, $"#{spokenNumber.Value}")
             };
         }
         if (IsGridOverlayVisible && spokenNumber.HasValue && spokenNumber.Value is >= 1 and <= 9)
@@ -273,8 +260,7 @@ public class SmartVoiceBrain
             return new BrainDecision
             {
                 Handled = true, ActionCategory = "Command", OverlayChange = OverlayRequest.HideAll,
-                StatusFeedback = res, TalkbackText = string.Format(loc.ReplyClicked, $"{spokenNumber.Value}"),
-                AgentGlowLabel = $"VoxPilot is clicking screen zone {spokenNumber.Value}..."
+                StatusFeedback = res, TalkbackText = string.Format(loc.Clicked, $"{spokenNumber.Value}")
             };
         }
 
@@ -291,7 +277,7 @@ public class SmartVoiceBrain
         if (renameMatch.Success)
         {
             string origName = renameMatch.Groups[1].Value.Trim();
-            string newAlias = NativeOsController.NormalizeText(renameMatch.Groups[2].Value);
+            string newAlias = SpeechText.Normalize(renameMatch.Groups[2].Value);
             var app = _os.FindBestMatchingApp(origName);
             if (app != null && !string.IsNullOrWhiteSpace(newAlias))
             {
@@ -300,9 +286,8 @@ public class SmartVoiceBrain
                 return new BrainDecision
                 {
                     Handled = true, ConfigUpdated = true, ActionCategory = "Command",
-                    StatusFeedback = $"Saved alias \"{newAlias}\" → {app.Name}",
-                    TalkbackText = $"{app.Name} → {newAlias}.",
-                    AgentGlowLabel = $"VoxPilot is saving voice nickname \"{newAlias}\"..."
+                    StatusFeedback = $"{app.Name} is now also called \"{newAlias}\"",
+                    TalkbackText = $"{app.Name} → {newAlias}."
                 };
             }
         }
@@ -317,13 +302,12 @@ public class SmartVoiceBrain
                 return new BrainDecision
                 {
                     Handled = true, ActionCategory = "Command",
-                    StatusFeedback = $"Erased last phrase ({erased} chars)",
-                    TalkbackText = loc.ReplyErased,
-                    AgentGlowLabel = "VoxPilot is erasing last dictated text..."
+                    StatusFeedback = "Erased the last phrase",
+                    TalkbackText = loc.Erased
                 };
             }
             string u = _os.ExecuteShortcut("undo");
-            return new BrainDecision { Handled = true, ActionCategory = "Command", StatusFeedback = u, TalkbackText = loc.ReplyErased };
+            return new BrainDecision { Handled = true, ActionCategory = "Command", StatusFeedback = u, TalkbackText = loc.Erased };
         }
 
         var explicitType = Regex.Match(trimmed, @"^(?:type|write|dictate|input|escribe|schreibe|écris|napiši|napisi|natipkaj|vpiši|vpisi|upisi|напиши)\s+(.+)$", RegexOptions.IgnoreCase);
@@ -336,8 +320,7 @@ public class SmartVoiceBrain
             return new BrainDecision
             {
                 Handled = true, ActionCategory = "Dictation",
-                StatusFeedback = $"Typed: \"{Truncate(body, 40)}\"",
-                AgentGlowLabel = $"VoxPilot is typing into {focus.ProcessName}..."
+                StatusFeedback = $"Typed: \"{Truncate(body, 40)}\""
             };
         }
 
@@ -359,16 +342,15 @@ public class SmartVoiceBrain
         foreach (var macro in config.CustomMacros)
         {
             if (!macro.Enabled) continue;
-            string mNorm = NativeOsController.NormalizeText(macro.Phrase);
-            if (!string.IsNullOrEmpty(mNorm) && (norm == mNorm || NativeOsController.Similarity(norm, mNorm) >= 0.86))
+            string mNorm = SpeechText.Normalize(macro.Phrase);
+            if (!string.IsNullOrEmpty(mNorm) && (norm == mNorm || SpeechText.Similarity(norm, mNorm) >= 0.86))
             {
                 string detail = RunMacro(macro);
                 return new BrainDecision
                 {
                     Handled = true, ActionCategory = "Command",
                     StatusFeedback = detail,
-                    TalkbackText = string.IsNullOrWhiteSpace(macro.SpokenReply) ? detail : macro.SpokenReply,
-                    AgentGlowLabel = $"VoxPilot is running macro \"{macro.Phrase}\"..."
+                    TalkbackText = string.IsNullOrWhiteSpace(macro.SpokenReply) ? detail : macro.SpokenReply
                 };
             }
         }
@@ -402,8 +384,7 @@ public class SmartVoiceBrain
             {
                 Handled = true, ActionCategory = "Command",
                 StatusFeedback = msg,
-                TalkbackText = string.Format(loc.ReplyOpening, bareApp.Name),
-                AgentGlowLabel = $"VoxPilot is launching {bareApp.Name}..."
+                TalkbackText = string.Format(loc.Opening, bareApp.Name)
             };
         }
 
@@ -414,8 +395,7 @@ public class SmartVoiceBrain
             {
                 Handled = true, ActionCategory = "Command",
                 StatusFeedback = clickedUi,
-                TalkbackText = string.Format(loc.ReplyClicked, trimmed),
-                AgentGlowLabel = $"VoxPilot is clicking \"{trimmed}\"..."
+                TalkbackText = string.Format(loc.Clicked, trimmed)
             };
         }
 
@@ -423,7 +403,7 @@ public class SmartVoiceBrain
         {
             Handled = false,
             ActionCategory = "Unmatched",
-            StatusFeedback = $"{UiText.T("Didn't catch a command", lang)}: \"{Truncate(trimmed, 38)}\""
+            StatusFeedback = "I don't know that command"
         };
     }
 
@@ -433,7 +413,7 @@ public class SmartVoiceBrain
         var list = new List<(string, string)>();
         foreach (var raw in Regex.Split(text ?? "", @"\s+"))
         {
-            string n = NativeOsController.NormalizeText(raw);
+            string n = SpeechText.Normalize(raw);
             if (n.Length > 0) list.Add((raw, n));
         }
         return list;
@@ -443,7 +423,7 @@ public class SmartVoiceBrain
     private static double PhraseThreshold(string phrase)
     {
         int len = FuzzyPhrase.Key(phrase).Length;
-        return len <= 4 ? 0.9 : len <= 6 ? 0.8 : 0.74;
+        return len <= 4 ? 0.9 : len <= 6 ? 0.8 : 0.78;
     }
 
     /// <summary>Built-in wake variants on top of the user's list, so the default Slovenian/English ones always work.</summary>
@@ -458,7 +438,7 @@ public class SmartVoiceBrain
         foreach (var phrase in (config.WakePhrases ?? new List<string>()).Concat(BuiltInWakePhrases).Distinct(StringComparer.OrdinalIgnoreCase))
         {
             if (string.IsNullOrWhiteSpace(phrase)) continue;
-            int end = FuzzyPhrase.FindPhrase(words, NativeOsController.NormalizeText(phrase), PhraseThreshold(phrase), maxLeadWords);
+            int end = FuzzyPhrase.FindPhrase(words, SpeechText.Normalize(phrase), PhraseThreshold(phrase), maxLeadWords);
             if (end >= 0 && (bestEnd < 0 || end < bestEnd)) { bestEnd = end; bestPhrase = phrase; }
         }
         return (bestEnd, bestPhrase);
@@ -496,7 +476,7 @@ public class SmartVoiceBrain
     public static List<string>? SplitChain(string raw, bool strongOnly)
     {
         string s = (raw ?? "").Trim().TrimEnd('.', '!', '?');
-        string n = NativeOsController.NormalizeText(s);
+        string n = SpeechText.Normalize(s);
         // These carry free text that may legitimately contain "and"/"then".
         if (Regex.IsMatch(n, @"^(?:remind me|opomni me|opomni|set a reminder|nastavi opomnik|type|write|dictate|napiši|napisi|natipkaj|vtipkaj|vpiši|vpisi)\b") ||
             Regex.IsMatch(n, @"^(?:write|compose|draft|send|napiši|napisi|pošlji|poslji)\s+(?:an?\s+)?(?:email|e mail|mail|e pošto|mejl)") ||
@@ -513,57 +493,57 @@ public class SmartVoiceBrain
         }
         if (parts.Count < 2 || parts.Count > 6) return null;
         // The first step must itself be a command, otherwise this is ordinary speech ("I went home then slept").
-        if (!Regex.IsMatch(NativeOsController.NormalizeText(parts[0]), $@"^(?:please |prosim |lahko |can you )?(?:{ChainVerbs})\b")) return null;
+        if (!Regex.IsMatch(SpeechText.Normalize(parts[0]), $@"^(?:please |prosim |lahko |can you )?(?:{ChainVerbs})\b")) return null;
         return parts;
     }
 
-    private static bool OpensSomething(string part) =>
-        Regex.IsMatch(NativeOsController.NormalizeText(part), @"^(?:please |prosim )?(?:open|launch|start|go to|odpri|zaženi|zazeni|pojdi na|new window|new tab)\b");
+    public static bool OpensSomething(string part) =>
+        Regex.IsMatch(SpeechText.Normalize(part), @"^(?:please |prosim )?(?:open|launch|start|go to|odpri|zaženi|zazeni|pojdi na|new window|new tab)\b");
 
-    private BrainDecision? TryExecuteUniversalAgentWorkflow(string raw, string norm, LocalizedStrings loc)
+    private BrainDecision? TryExecuteUniversalAgentWorkflow(string raw, string norm, SpokenReplies loc)
     {
         // A. GOOGLE DOCS / SHEETS / SLIDES / GMAIL / DRIVE / YOUTUBE / CHATGPT
-        if (Regex.IsMatch(norm, @"\b(create|make|new|start|ustvari|nov|neues?|nuevo|nouveau)\b.*\b(google doc|google document|online document)\b") ||
+        if (Regex.IsMatch(norm, @"\b(create|make|new|start|ustvari|nov|neues?|nuevo|nouveau)\b.*\b(google doc|google document|online document|google dokument)\b") ||
             Regex.IsMatch(norm, @"^(new google doc|open google docs and create a? ?document)$"))
         {
             OpenUrl("https://docs.new");
-            return AgentCmd("Created a new Google Document (docs.new)", string.Format(loc.ReplyOpening, "Google Docs"), "VoxPilot is creating a new Google Document...");
+            return Done("Created a Google document", string.Format(loc.Opening, "Google Docs"));
         }
 
         if (Regex.IsMatch(norm, @"\b(open|launch|go to|odpri|otvori|öffne|abrir|ouvrir)\b.*\b(google docs)\b") || norm == "google docs")
         {
             OpenUrl("https://docs.google.com");
-            return AgentCmd("Opened Google Docs", string.Format(loc.ReplyOpening, "Google Docs"), "VoxPilot is using Browser to open Google Docs...");
+            return Done("Opened Google Docs", string.Format(loc.Opening, "Google Docs"));
         }
 
-        if (Regex.IsMatch(norm, @"\b(create|make|new|ustvari|nov)\b.*\b(google sheet|spreadsheet|preglednico)\b"))
+        if (Regex.IsMatch(norm, @"\b(create|make|new|ustvari|nov)\b.*\b(google sheet|spreadsheet|preglednico|preglednica)\b"))
         {
             OpenUrl("https://sheets.new");
-            return AgentCmd("Created a new Google Sheet (sheets.new)", string.Format(loc.ReplyOpening, "Google Sheets"), "VoxPilot is creating a new Google Spreadsheet...");
+            return Done("Created a Google sheet", string.Format(loc.Opening, "Google Sheets"));
         }
 
         if (Regex.IsMatch(norm, @"\b(open|launch|odpri|öffne|abrir)\b.*\b(google sheets)\b"))
         {
             OpenUrl("https://sheets.google.com");
-            return AgentCmd("Opened Google Sheets", string.Format(loc.ReplyOpening, "Google Sheets"), "VoxPilot is opening Google Sheets...");
+            return Done("Opened Google Sheets", string.Format(loc.Opening, "Google Sheets"));
         }
 
-        if (Regex.IsMatch(norm, @"\b(create|make|new)\b.*\b(google slide|presentation|predstavitev)\b"))
+        if (Regex.IsMatch(norm, @"\b(create|make|new|ustvari|nova|novo)\b.*\b(google slide|presentation|predstavitev)\b"))
         {
             OpenUrl("https://slides.new");
-            return AgentCmd("Created a new Google Presentation", string.Format(loc.ReplyOpening, "Google Slides"), "VoxPilot is creating a new Google Presentation...");
+            return Done("Created a Google presentation", string.Format(loc.Opening, "Google Slides"));
         }
 
         if (Regex.IsMatch(norm, @"\b(open|launch|odpri|öffne|abrir)\b.*\b(gmail|google mail)\b"))
         {
             OpenUrl("https://mail.google.com");
-            return AgentCmd("Opened Gmail", string.Format(loc.ReplyOpening, "Gmail"), "VoxPilot is opening Gmail...");
+            return Done("Opened Gmail", string.Format(loc.Opening, "Gmail"));
         }
 
         if (Regex.IsMatch(norm, @"\b(open|launch|odpri|öffne|abrir)\b.*\b(google drive)\b"))
         {
             OpenUrl("https://drive.google.com");
-            return AgentCmd("Opened Google Drive", string.Format(loc.ReplyOpening, "Google Drive"), "VoxPilot is opening Google Drive...");
+            return Done("Opened Google Drive", string.Format(loc.Opening, "Google Drive"));
         }
 
         var ytSearch = Regex.Match(raw, @"^(?:open youtube and search(?: for)?|search youtube for|youtube)\s+(.+)$", RegexOptions.IgnoreCase);
@@ -571,12 +551,12 @@ public class SmartVoiceBrain
         {
             string q = ytSearch.Groups[1].Value.Trim();
             OpenUrl($"https://www.youtube.com/results?search_query={Uri.EscapeDataString(q)}");
-            return AgentCmd($"Searching YouTube for \"{q}\"", string.Format(loc.ReplyOpening, "YouTube"), $"VoxPilot is searching YouTube for \"{q}\"...");
+            return Done($"Searching YouTube for \"{q}\"", string.Format(loc.Opening, "YouTube"));
         }
         if (Regex.IsMatch(norm, @"^(open youtube|launch youtube|odpri youtube)$"))
         {
             OpenUrl("https://www.youtube.com");
-            return AgentCmd("Opened YouTube", string.Format(loc.ReplyOpening, "YouTube"), "VoxPilot is opening YouTube...");
+            return Done("Opened YouTube", string.Format(loc.Opening, "YouTube"));
         }
 
         // B. WRITE / COMPOSE / DRAFT AN EMAIL
@@ -596,16 +576,15 @@ public class SmartVoiceBrain
                 (!string.IsNullOrEmpty(body) ? $"&body={Uri.EscapeDataString(body)}" : "");
 
             OpenUrl(gmailCompose);
-            return AgentCmd(
-                string.IsNullOrEmpty(subj) ? "Opened new email composer" : $"Drafting email: \"{subj}\"",
-                loc.ReplyDraftingEmail,
-                "VoxPilot is composing your email...");
+            return Done(
+                string.IsNullOrEmpty(subj) ? "Opened a new email" : "Opened a new email",
+                loc.DraftingEmail);
         }
 
         // C. MAKE A NEW FOLDER / "NEW MAP" (Multilingual: folder / map / mapa / ordner / carpeta / dossier / папка)
         var folderMatch = Regex.Match(
             raw,
-            @"^(?:make|create|add|new|ustvari|naredi|nova|nov|erstelle|neuer|crear|nueva|créer|nouveau|создай|новая)\s+(?:a\s+)?(?:new\s+)?(?:folder|directory|map|mapa|mapo|ordner|carpeta|dossier|папку|папка)(?:\s+(?:called|named|with name|z imenom|namens|llamada|nommé))?\s*(.*)$",
+            @"^(?:make|create|add|new|ustvari|naredi|nova|nov|erstelle|neuer|crear|nueva|créer|nouveau|создай|новая)\s+(?:a\s+)?(?:new\s+)?(?:folder|directory|mapa|mapo|map|ordner|carpeta|dossier|папку|папка)\b(?:\s+(?:called|named|with name|z imenom|namens|llamada|nommé))?\s*(.*)$",
             RegexOptions.IgnoreCase);
         if (folderMatch.Success)
         {
@@ -616,16 +595,15 @@ public class SmartVoiceBrain
 
             string createdPath = _os.CreateNewFolder(nameRaw, onDesktop, openAfter: true);
             string dirLeaf = Path.GetFileName(createdPath);
-            return AgentCmd(
-                $"Created folder \"{dirLeaf}\" ({createdPath})",
-                string.Format(loc.ReplyCreatedFolder, dirLeaf),
-                $"VoxPilot is creating folder \"{dirLeaf}\"...");
+            return Done(
+                $"Created folder \"{dirLeaf}\"",
+                string.Format(loc.CreatedFolder, dirLeaf));
         }
 
         // D. MAKE A NEW FILE / CREATE A DOCUMENT
         var fileMatch = Regex.Match(
             raw,
-            @"^(?:make|create|new|ustvari|naredi|nova|nov|erstelle|neue|neues|crear|nuevo|nueva|créer|nouveau|создай)\s+(?:a\s+)?(?:new\s+)?(?:file|text file|document|note|datoteko|datoteka|dokument|datei|dokument|archivo|documento|fichier|файл|документ)(?:\s+(?:called|named|z imenom|namens|llamado))?\s*(.*)$",
+            @"^(?:make|create|new|ustvari|naredi|nova|nov|erstelle|neue|neues|crear|nuevo|nueva|créer|nouveau|создай)\s+(?:a\s+)?(?:new\s+)?(?:file|text file|documento|document|note|datoteko|datoteka|dokument|datei|archivo|fichier|файл|документ)\b(?:\s+(?:called|named|z imenom|namens|llamado))?\s*(.*)$",
             RegexOptions.IgnoreCase);
         if (fileMatch.Success)
         {
@@ -645,27 +623,26 @@ public class SmartVoiceBrain
 
             string fullPath = _os.CreateNewFileOrDocument(fileName, content, onDesktop);
             string leaf = Path.GetFileName(fullPath);
-            return AgentCmd(
-                $"Created & opened \"{leaf}\"",
-                string.Format(loc.ReplyCreatedFile, leaf),
-                $"VoxPilot is creating document \"{leaf}\"...");
+            return Done(
+                $"Created \"{leaf}\"",
+                string.Format(loc.CreatedFile, leaf));
         }
 
         // E. CONTEXTUAL POINTER COMMANDS ("Open this", "Click that", "Right click this")
         if (Regex.IsMatch(norm, @"^(open this|open that|open here|odpri to|otvori ovo|öffne das|abrir esto|ouvrir ceci)$"))
         {
             _os.PerformMouseClick("left", isDouble: true);
-            return AgentCmd("Opened item under cursor (Double-click)", string.Format(loc.ReplyClicked, "item"), "VoxPilot is opening item under cursor...");
+            return Done("Double-clicked", string.Format(loc.Clicked, "item"));
         }
         if (Regex.IsMatch(norm, @"^(click this|click that|click here|tap this|klikni to|klikni tukaj|klick das|clic aquí)$"))
         {
             _os.PerformMouseClick("left", isDouble: false);
-            return AgentCmd("Clicked at current cursor position", string.Format(loc.ReplyClicked, "here"), "VoxPilot is clicking at pointer...");
+            return Done("Clicked", string.Format(loc.Clicked, "here"));
         }
         if (Regex.IsMatch(norm, @"^(right click this|right click that|right click here|desni klik tukaj)$"))
         {
             _os.PerformMouseClick("right", isDouble: false);
-            return AgentCmd("Right-clicked at cursor", "Right clicked.", "VoxPilot is opening context menu...");
+            return Done("Right-clicked", "Right clicked.");
         }
 
         return null;
@@ -691,8 +668,7 @@ public class SmartVoiceBrain
         {
             Handled = true,
             ActionCategory = "AutoType",
-            StatusFeedback = $"Auto-typed in {focus.ProcessName}: \"{Truncate(formatted, 38)}\"",
-            AgentGlowLabel = $"VoxPilot is typing in {focus.ProcessName}..."
+            StatusFeedback = $"Typed in {focus.ProcessName}"
         };
     }
 
@@ -763,20 +739,20 @@ public class SmartVoiceBrain
 
     /// <param name="norm">The canonical command from <see cref="CommandCanonicalizer"/>.</param>
     /// <param name="exactOnly">Skip open-ended commands ("open X", "search X", "click X") — used in dictation mode.</param>
-    private BrainDecision? TryExecuteExplicitSystemCommand(string raw, string norm, LocalizedStrings loc, bool exactOnly = false)
+    private BrainDecision? TryExecuteExplicitSystemCommand(string raw, string norm, SpokenReplies loc, bool exactOnly = false)
     {
         // 0a. Tabs
         if (norm == "close tab")
-            return AgentCmd(_os.CloseTabs(1), "", "VoxPilot is closing the tab...");
+            return Done(_os.CloseTabs(1), "");
         if (norm == "close all tabs")
-            return AgentCmd(_os.CloseAllTabs(), "", "VoxPilot is closing all tabs...");
+            return Done(_os.CloseAllTabs(), "");
         var closeN = Regex.Match(norm, @"^close (\d+) tabs?$");
         if (closeN.Success)
-            return AgentCmd(_os.CloseTabs(int.Parse(closeN.Groups[1].Value)), "", "VoxPilot is closing tabs...");
+            return Done(_os.CloseTabs(int.Parse(closeN.Groups[1].Value)), "");
 
         // 0b. Close the app / window the user is working in
         if (norm is "close app" or "close window" or "close this window" or "zapri okno" or "fenster schließen" or "cerrar ventana")
-            return AgentCmd(_os.CloseActiveApp(), "", "VoxPilot is closing the active app...");
+            return Done(_os.CloseActiveApp(), "");
 
         if (!exactOnly)
         {
@@ -784,7 +760,7 @@ public class SmartVoiceBrain
             if (closeNamed.Success)
             {
                 string what = Regex.Replace(closeNamed.Groups[1].Value, @"^(?:the|app|program|aplikacijo|program)\s+", "").Trim();
-                return AgentCmd(_os.CloseAppByName(what), "", $"VoxPilot is closing {what}...");
+                return Done(_os.CloseAppByName(what), "");
             }
         }
 
@@ -794,7 +770,7 @@ public class SmartVoiceBrain
         {
             int n = int.Parse(linkN.Groups[2].Value);
             string msg = _os.ClickLinkByIndex(n, resultsOnly: linkN.Groups[1].Value == "open result");
-            return AgentCmd(msg, "", $"VoxPilot is opening link #{n}...");
+            return Done(msg, "");
         }
         if (!exactOnly)
         {
@@ -803,16 +779,16 @@ public class SmartVoiceBrain
             {
                 string t = linkText.Groups[1].Value;
                 if (_os.TryClickLinkByText(t, out string lm) || _os.TryClickElementByName(t, out lm))
-                    return AgentCmd(lm, string.Format(loc.ReplyClicked, t), $"VoxPilot is clicking link \"{t}\"...");
+                    return Done(lm, string.Format(loc.Clicked, t));
                 return new BrainDecision { Handled = false, ActionCategory = "Unmatched", StatusFeedback = $"No link matching \"{t}\"" };
             }
         }
 
         // 0d. Camera & screenshots
         if (norm == "take photo")
-            return AgentCmd(_os.TakeCameraPhoto(), "", "VoxPilot is taking a photo with the camera...");
+            return Done(_os.TakeCameraPhoto(), "");
         if (norm == "take screenshot")
-            return AgentCmd(_os.CaptureScreenshot(), "", "VoxPilot is capturing a screenshot...");
+            return Done(_os.CaptureScreenshot(), "");
 
         // 0e. Mouse movement
         var mouseRel = Regex.Match(norm, @"^move mouse (up|down|left|right) (\d+)$");
@@ -822,11 +798,11 @@ public class SmartVoiceBrain
             int px = Math.Clamp(int.Parse(mouseRel.Groups[2].Value), 5, 2000);
             int dx = d == "left" ? -px : d == "right" ? px : 0;
             int dy = d == "up" ? -px : d == "down" ? px : 0;
-            return AgentCmd(_os.MoveMouseSmooth(dx, dy), "", "VoxPilot is moving the cursor...");
+            return Done(_os.MoveMouseSmooth(dx, dy), "");
         }
         var mouseAbs = Regex.Match(norm, @"^move mouse to (.+)$");
         if (mouseAbs.Success)
-            return AgentCmd(_os.MoveMouseToNamedPosition(mouseAbs.Groups[1].Value), "", "VoxPilot is moving the cursor...");
+            return Done(_os.MoveMouseToNamedPosition(mouseAbs.Groups[1].Value), "");
 
         // A. Launch App
         var openMatch = exactOnly ? Match.Empty : Regex.Match(norm, @"^(?:open|launch|start|run|abrir|abre|öffne|öffnen|ouvrir|apri|odpri|zaženi|otvori|открой|запусти)\s+(.+)$");
@@ -836,35 +812,35 @@ public class SmartVoiceBrain
             if (targetQuery == "new tab")
             {
                 string r = _os.ExecuteShortcut("new_tab");
-                return AgentCmd(r, "", "VoxPilot is opening a new browser tab...");
+                return Done(r, "");
             }
 
             var matchedApp = _os.FindBestMatchingApp(targetQuery, allowSoundAlike: true);
             if (matchedApp != null)
             {
                 string r = _os.LaunchDiscoveredApp(matchedApp);
-                return AgentCmd(r, string.Format(loc.ReplyOpening, matchedApp.Name), $"VoxPilot is using {matchedApp.Name}...");
+                return Done(r, string.Format(loc.Opening, matchedApp.Name));
             }
 
             if (targetQuery.Contains('.') && !targetQuery.Contains(' '))
             {
                 OpenUrl("https://" + targetQuery);
-                return AgentCmd($"Opened {targetQuery}", string.Format(loc.ReplyOpening, targetQuery), $"VoxPilot is opening {targetQuery}...");
+                return Done($"Opened {targetQuery}", string.Format(loc.Opening, targetQuery));
             }
 
             if (!targetQuery.Contains(' '))
             {
                 try
                 {
-                    Process.Start(new ProcessStartInfo(targetQuery) { UseShellExecute = true });
-                    return AgentCmd($"Launched {targetQuery}", string.Format(loc.ReplyOpening, targetQuery), $"VoxPilot is launching {targetQuery}...");
+                    _os.OpenTarget(targetQuery);
+                    return Done($"Opened {targetQuery}", string.Format(loc.Opening, targetQuery));
                 }
                 catch { }
             }
 
             // Not an installed app: a link with that name on screen ("open downloads", "odpri prijava")?
             if (_os.TryClickLinkByText(targetQuery, out string openedLink))
-                return AgentCmd(openedLink, string.Format(loc.ReplyOpening, targetQuery), $"VoxPilot is opening \"{targetQuery}\"...");
+                return Done(openedLink, string.Format(loc.Opening, targetQuery));
 
             return new BrainDecision
             {
@@ -881,7 +857,7 @@ public class SmartVoiceBrain
         {
             string q = searchMatch.Groups[1].Value.Trim().TrimEnd('.', '?', '!');
             OpenUrl($"https://www.google.com/search?q={Uri.EscapeDataString(q)}");
-            return AgentCmd($"Searched web for \"{q}\"", string.Format(loc.ReplyOpening, q), $"VoxPilot is searching Google for \"{q}\"...");
+            return Done($"Searched web for \"{q}\"", string.Format(loc.Opening, q));
         }
 
         // C. Click UI Element by Name or Zone
@@ -889,23 +865,23 @@ public class SmartVoiceBrain
         if (zoneClick.Success)
         {
             int z = int.Parse(zoneClick.Groups[1].Value);
-            return AgentCmd(_os.ExecuteMouseZone(z, true), string.Format(loc.ReplyClicked, z), $"VoxPilot is clicking zone {z}...");
+            return Done(_os.ExecuteMouseZone(z, true), string.Format(loc.Clicked, z));
         }
 
         if (Regex.IsMatch(norm, @"^(double click|doble clic|doppelklick|dvojni klik|двойной клик)$"))
         {
             _os.PerformMouseClick("left", true);
-            return AgentCmd("Double-clicked", "", "VoxPilot is double-clicking...");
+            return Done("Double-clicked", "");
         }
         if (Regex.IsMatch(norm, @"^(right click|clic derecho|rechtsklick|desni klik|правый клик)$"))
         {
             _os.PerformMouseClick("right", false);
-            return AgentCmd("Right-clicked", "", "VoxPilot is right-clicking...");
+            return Done("Right-clicked", "");
         }
         if (Regex.IsMatch(norm, @"^(click|left click|klik|klick|клик)$"))
         {
             _os.PerformMouseClick("left", false);
-            return AgentCmd("Clicked mouse", "", "VoxPilot is clicking...");
+            return Done("Clicked", "");
         }
 
         var clickNamed = exactOnly ? Match.Empty : Regex.Match(raw, @"^(?:click|press|tap|klikni|drücke|haz clic en|clique sur)\s+(?:on\s+)?(.+)$", RegexOptions.IgnoreCase);
@@ -913,14 +889,14 @@ public class SmartVoiceBrain
         if (clickNamed.Success)
         {
             string target = clickNamed.Groups[1].Value.Trim().TrimEnd('.', '!', '?');
-            string tNorm = NativeOsController.NormalizeText(target);
+            string tNorm = SpeechText.Normalize(target);
             if (tNorm is "enter" or "escape" or "tab" or "backspace" or "delete" or "space")
             {
-                return AgentCmd(_os.ExecuteShortcut(tNorm), "", $"VoxPilot is pressing {tNorm}...");
+                return Done(_os.ExecuteShortcut(tNorm), "");
             }
             if (_os.TryClickElementByName(target, out string msg) || _os.TryClickLinkByText(target, out msg))
             {
-                return AgentCmd(msg, string.Format(loc.ReplyClicked, target), $"VoxPilot is clicking \"{target}\"...");
+                return Done(msg, string.Format(loc.Clicked, target));
             }
             return new BrainDecision { Handled = false, ActionCategory = "Unmatched", StatusFeedback = $"Nothing on screen called \"{target}\"" };
         }
@@ -930,30 +906,30 @@ public class SmartVoiceBrain
         {
             _os.EnsureExternalWindowFocused();
             _os.ScrollMouse(-480);
-            return AgentCmd("Scrolled down", "", "VoxPilot is scrolling down...");
+            return Done("Scrolled down", "");
         }
         if (Regex.IsMatch(norm, @"^(scroll up|desplazar arriba|nach oben scrollen|прокрути вверх)$"))
         {
             _os.EnsureExternalWindowFocused();
             _os.ScrollMouse(480);
-            return AgentCmd("Scrolled up", "", "VoxPilot is scrolling up...");
+            return Done("Scrolled up", "");
         }
 
         // E. Window Management
         if (Regex.IsMatch(norm, @"^(show desktop|minimize all|pokaži namizje|mostrar escritorio|desktop anzeigen)$"))
-            return AgentCmd(_os.ExecuteWindowCommand("show_desktop"), "", "VoxPilot is showing the desktop...");
+            return Done(_os.ExecuteWindowCommand("show_desktop"), "");
         if (Regex.IsMatch(norm, @"^(switch window|next window|alt tab|preklopi okno|fenster wechseln)$"))
-            return AgentCmd(_os.ExecuteWindowCommand("switch_window"), "", "VoxPilot is switching active window...");
+            return Done(_os.ExecuteWindowCommand("switch_window"), "");
         if (Regex.IsMatch(norm, @"^(snap left|window left|fenster links|pripni levo)$"))
-            return AgentCmd(_os.ExecuteWindowCommand("snap_left"), loc.ReplySnapLeft, "VoxPilot is snapping window left...");
+            return Done(_os.ExecuteWindowCommand("snap_left"), loc.SnapLeft);
         if (Regex.IsMatch(norm, @"^(snap right|window right|fenster rechts|pripni desno)$"))
-            return AgentCmd(_os.ExecuteWindowCommand("snap_right"), loc.ReplySnapRight, "VoxPilot is snapping window right...");
+            return Done(_os.ExecuteWindowCommand("snap_right"), loc.SnapRight);
         if (Regex.IsMatch(norm, @"^(maximize|maximize window|full screen|povečaj okno|maximieren)$"))
-            return AgentCmd(_os.ExecuteWindowCommand("maximize"), "", "VoxPilot is maximizing window...");
+            return Done(_os.ExecuteWindowCommand("maximize"), "");
         if (Regex.IsMatch(norm, @"^(minimize|minimize window|pomanjšaj okno|minimieren)$"))
-            return AgentCmd(_os.ExecuteWindowCommand("minimize"), "", "VoxPilot is minimizing window...");
+            return Done(_os.ExecuteWindowCommand("minimize"), "");
         if (Regex.IsMatch(norm, @"^(close window|close this window|zapri okno|fenster schließen|cerrar ventana)$"))
-            return AgentCmd(_os.ExecuteWindowCommand("close"), "", "VoxPilot is closing window...");
+            return Done(_os.ExecuteWindowCommand("close"), "");
 
         var focusWin = exactOnly ? Match.Empty : Regex.Match(norm, @"^(?:focus|switch to|bring up|go to)\s+(.+)$");
         if (focusWin.Success)
@@ -961,12 +937,12 @@ public class SmartVoiceBrain
             string t = focusWin.Groups[1].Value.Trim();
             string res = _os.ExecuteWindowCommand("focus", t);
             if (!res.StartsWith("No matching"))
-                return AgentCmd(res, "", $"VoxPilot is focusing {t}...");
+                return Done(res, "");
         }
 
         // F. Media, Volume & Shortcuts
         if (norm == "bildschirmfoto")
-            return AgentCmd(_os.CaptureScreenshot(), "", "VoxPilot is capturing a screenshot...");
+            return Done(_os.CaptureScreenshot(), "");
 
         (string pattern, string shortcut)[] shortcuts =
         {
@@ -1012,7 +988,7 @@ public class SmartVoiceBrain
             (@"^(delete selection|press delete|izbriši|izbrisi)$", "delete"),
             (@"^(start menu|open start)$", "start_menu"),
             (@"^(task view)$", "task_view"),
-            (@"^(lock computer|lock pc|lock screen|zakleni računalnik)$", "lock_pc")
+            (@"^lock (?:the |my |this )?(?:computer|pc|laptop|screen)$|^zakleni (?:računalnik|prenosnik|zaslon)$", "lock_pc")
         };
 
         foreach (var (pattern, sc) in shortcuts)
@@ -1020,7 +996,7 @@ public class SmartVoiceBrain
             if (Regex.IsMatch(norm, pattern))
             {
                 string detail = _os.ExecuteShortcut(sc);
-                return AgentCmd(detail, "", $"VoxPilot is executing {detail.ToLowerInvariant()}...");
+                return Done(detail, "");
             }
         }
 
@@ -1034,8 +1010,8 @@ public class SmartVoiceBrain
             case "LaunchApp":
                 var app = _os.FindBestMatchingApp(macro.Target);
                 if (app != null) return _os.LaunchDiscoveredApp(app);
-                Process.Start(new ProcessStartInfo(macro.Target) { UseShellExecute = true });
-                return $"Launched {macro.Target}";
+                _os.OpenTarget(macro.Target);
+                return $"Opened {macro.Target}";
             case "OpenUrl":
                 OpenUrl(macro.Target);
                 return $"Opened {macro.Target}";
@@ -1043,16 +1019,16 @@ public class SmartVoiceBrain
                 return _os.ExecuteShortcut(macro.Target.ToLowerInvariant());
             case "TypeText":
                 _os.TypeUnicodeString(macro.Target, false);
-                return "Typed macro text";
+                return "Typed the text";
             case "Shell":
-                Process.Start(new ProcessStartInfo("cmd.exe", $"/c {macro.Target}") { CreateNoWindow = true, UseShellExecute = false });
-                return $"Executed {macro.Phrase}";
+                _os.RunShellCommand(macro.Target);
+                return $"Ran \"{macro.Phrase}\"";
             default:
-                return $"Executed {macro.Phrase}";
+                return $"Ran \"{macro.Phrase}\"";
         }
     }
 
-    private static void OpenUrl(string url)
+    private void OpenUrl(string url)
     {
         if (!url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) &&
             !url.StartsWith("https://", StringComparison.OrdinalIgnoreCase) &&
@@ -1060,31 +1036,24 @@ public class SmartVoiceBrain
         {
             url = "https://" + url;
         }
-        Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+        _os.OpenTarget(url);
     }
 
-    private static BrainDecision AgentCmd(string status, string talkback, string glowLabel) => new()
+    private static BrainDecision Done(string status, string talkback) => new()
     {
         Handled = true,
         ActionCategory = "Command",
         StatusFeedback = status,
-        TalkbackText = talkback,
-        AgentGlowLabel = glowLabel
+        TalkbackText = talkback
     };
 
+    /// <summary>"7", "seven", "sedem", "twenty three", "click number 12".</summary>
     private static int? TryParseSpokenNumber(string norm)
     {
-        norm = Regex.Replace(norm, @"^(?:click|number|badge|zone|box|tap|klikni|številka)\s+", "").Trim();
-        if (int.TryParse(norm, out int n)) return n;
-        var words = new System.Collections.Generic.Dictionary<string, int>
-        {
-            ["one"] = 1, ["two"] = 2, ["three"] = 3, ["four"] = 4, ["five"] = 5,
-            ["six"] = 6, ["seven"] = 7, ["eight"] = 8, ["nine"] = 9, ["ten"] = 10,
-            ["ena"] = 1, ["dva"] = 2, ["tri"] = 3, ["štiri"] = 4, ["pet"] = 5,
-            ["eins"] = 1, ["zwei"] = 2, ["drei"] = 3, ["vier"] = 4, ["fünf"] = 5,
-            ["uno"] = 1, ["dos"] = 2, ["tres"] = 3, ["cuatro"] = 4, ["cinco"] = 5
-        };
-        return words.TryGetValue(norm, out int wn) ? wn : null;
+        norm = Regex.Replace(norm, @"^(?:(?:click|tap|press|klikni|pritisni)\s+)?(?:on\s+|na\s+)?(?:(?:number|badge|zone|area|box|številko|številka|območje|polje)\s+)?", "").Trim();
+        if (norm.Length == 0 || norm.Split(' ').Length > 4) return null;
+        if (CommandCanonicalizer.ParseNumber(norm) is { } ordinal) return ordinal;
+        return int.TryParse(SpokenNumbers.Replace(norm), out int n) ? n : null;
     }
 
     private static string Truncate(string s, int max) => s.Length <= max ? s : s[..max] + "…";

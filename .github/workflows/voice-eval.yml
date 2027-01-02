@@ -1,0 +1,55 @@
+name: Voice evaluation
+
+# Measures the wake phrase and command recognition on synthetic speech. Run it after changing models or limits.
+on:
+  workflow_dispatch:
+    inputs:
+      models:
+        description: Models to measure
+        default: whisper-base parakeet-v3
+  push:
+    paths: ["src/whisper.js", "src/wake.js", "src/wake/**", "src/worker.js", "scripts/eval-clips.js", "src/parakeet.js", "src/mel.js", "src/phonetic.js", "src/audio.js", "scripts/eval-voice.js", ".github/workflows/voice-eval.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  eval:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/cache@v4
+        with:
+          path: |
+            models
+            data/eval
+          key: voice-eval-${{ github.run_id }}
+          restore-keys: voice-eval-
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+      - name: Wake phrase
+        run: node scripts/eval-voice.js
+      - name: Spoken commands, from sound to action
+        shell: pwsh
+        run: |
+          node scripts/eval-voice.js --clips data/eval/commands
+          node scripts/eval-voice.js --clips data/eval/talk talk
+          $env:VOXPILOT_DATA_DIR = "$pwd"
+          foreach ($model in "$env:MODELS".Split(' ')) {
+            "### $model" >> $env:GITHUB_STEP_SUMMARY
+            dotnet run --project tests/VoxPilot.Tests -c Release -- --voice data/eval/commands $model | Tee-Object out.txt
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+            Get-Content out.txt | Select-Object -Last 3 | ForEach-Object { "- $_" } >> $env:GITHUB_STEP_SUMMARY
+          }
+          "### Ordinary talk (right = nothing happens)" >> $env:GITHUB_STEP_SUMMARY
+          dotnet run --project tests/VoxPilot.Tests -c Release -- --voice data/eval/talk whisper-base | Tee-Object out.txt
+          Get-Content out.txt | Select-Object -Last 3 | ForEach-Object { "- $_" } >> $env:GITHUB_STEP_SUMMARY
+        env:
+          MODELS: ${{ inputs.models || 'whisper-base parakeet-v3' }}

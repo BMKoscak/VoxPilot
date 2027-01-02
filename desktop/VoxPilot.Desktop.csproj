@@ -1,19 +1,30 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net9.0-windows</TargetFramework>
+    <TargetFramework>net10.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
-    <Nullable>enable</Nullable>
-    <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>VoxPilot</AssemblyName>
     <RootNamespace>VoxPilot</RootNamespace>
-    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <ApplicationIcon>Assets\voxpilot.ico</ApplicationIcon>
-    <Version>3.3.0</Version>
-    <Product>VoxPilot Voice OS</Product>
-    <Company>VoxPilot</Company>
+    <!-- Per-monitor DPI, long paths and the Windows 10/11 compatibility ids live in the manifest. Without it WPF
+         is only system-DPI aware and Windows stretches (blurs) the app on the second screen of a docked laptop. -->
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- WFO0003: Windows Forms is only used for the tray icon; the manifest is the right place for DPI here. -->
+    <NoWarn>$(NoWarn);WFO0003</NoWarn>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <InvariantGlobalization>false</InvariantGlobalization>
+    <!-- Smaller working set on 4-8 GB laptops: one GC heap that gives memory back when idle. -->
+    <ServerGarbageCollector>false</ServerGarbageCollector>
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    <TieredPGO>false</TieredPGO>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Both namespaces collide with WPF names in almost every file. -->
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
 
   <ItemGroup>
     <Resource Include="Assets\voxpilot.png" />

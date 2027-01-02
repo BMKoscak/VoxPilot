@@ -1,0 +1,31 @@
+<Window x:Class="VoxPilot.Views.SettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:v="clr-namespace:VoxPilot.Views"
+        Title="VoxPilot" Icon="pack://application:,,,/Assets/voxpilot.ico"
+        Style="{StaticResource AppWindow}"
+        Width="960" Height="660" MinWidth="440" MinHeight="340" WindowStartupLocation="CenterScreen">
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition x:Name="NavColumn" Width="236" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+        <ScrollViewer VerticalScrollBarVisibility="Hidden" Focusable="False">
+            <StackPanel x:Name="Nav" Margin="8,8,4,8" KeyboardNavigation.DirectionalNavigation="Cycle">
+                <RadioButton x:Name="NavHome" Style="{StaticResource NavItem}" Tag="&#xE80F;" Content="{v:T 'Home'}" ToolTip="{v:T 'Home'}" Checked="Nav_Checked" />
+                <RadioButton x:Name="NavCommands" Style="{StaticResource NavItem}" Tag="&#xE8BD;" Content="{v:T 'What you can say'}" ToolTip="{v:T 'What you can say'}" Checked="Nav_Checked" />
+                <RadioButton x:Name="NavListening" Style="{StaticResource NavItem}" Tag="&#xE720;" Content="{v:T 'Listening'}" ToolTip="{v:T 'Listening'}" Checked="Nav_Checked" />
+                <RadioButton x:Name="NavSpeech" Style="{StaticResource NavItem}" Tag="&#xE774;" Content="{v:T 'Language and accuracy'}" ToolTip="{v:T 'Language and accuracy'}" Checked="Nav_Checked" />
+                <RadioButton x:Name="NavReplies" Style="{StaticResource NavItem}" Tag="&#xE767;" Content="{v:T 'Voice replies'}" ToolTip="{v:T 'Voice replies'}" Checked="Nav_Checked" />
+                <RadioButton x:Name="NavApps" Style="{StaticResource NavItem}" Tag="&#xE71D;" Content="{v:T 'Apps and nicknames'}" ToolTip="{v:T 'Apps and nicknames'}" Checked="Nav_Checked" />
+                <RadioButton x:Name="NavMacros" Style="{StaticResource NavItem}" Tag="&#xE943;" Content="{v:T 'My commands'}" ToolTip="{v:T 'My commands'}" Checked="Nav_Checked" />
+                <RadioButton x:Name="NavSystem" Style="{StaticResource NavItem}" Tag="&#xE770;" Content="{v:T 'Look and system'}" ToolTip="{v:T 'Look and system'}" Checked="Nav_Checked" />
+            </StackPanel>
+        </ScrollViewer>
+
+        <ScrollViewer x:Name="PageScroll" Grid.Column="1" VerticalScrollBarVisibility="Auto" Focusable="False" PanningMode="VerticalOnly">
+            <ContentControl x:Name="Page" MaxWidth="860" Margin="24,20,24,28" Focusable="False" />
+        </ScrollViewer>
+    </Grid>
+</Window>

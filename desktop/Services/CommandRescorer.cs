@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
+using VoxPilot.Core;
 using VoxPilot.Models;
 
 namespace VoxPilot.Services;
@@ -50,6 +52,8 @@ public static class CommandRescorer
     private static (string, string)[] Build(params (string lang, string[] phrases)[] groups) =>
         groups.SelectMany(g => g.phrases.Select(p => (p, g.lang))).ToArray();
 
+    private static readonly Regex OpenEnded = new(@"^(?:set|remind|type|write|nastavi|opomni|napiši|what is|koliko je \d)\b", RegexOptions.Compiled);
+
     private static readonly HashSet<string> BuiltInKeys =
         new(BuiltInPhrases.Select(p => FuzzyPhrase.Key(p.Text)));
 
@@ -58,14 +62,15 @@ public static class CommandRescorer
     /// questions, search queries) are left alone, so this costs nothing for them.
     /// </summary>
     /// <param name="payloadResolves">For "open X" / "close app named X": true when X is a real app or site.</param>
-    public static bool ShouldRescore(string text, ListeningState state, bool textFieldFocused, Func<string, bool>? payloadResolves = null)
+    public static bool ShouldRescore(string text, bool textFieldFocused, Func<string, bool>? payloadResolves = null)
     {
-        string norm = NativeOsController.NormalizeText(text ?? "");
+        string norm = SpeechText.Normalize(text ?? "");
         if (string.IsNullOrWhiteSpace(norm)) return false;
         int words = norm.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length;
         if (words > (textFieldFocused ? 3 : 6)) return false;
+        // Free text follows these verbs, so there is no list of phrases to compare with.
+        if (words >= 4 && OpenEnded.IsMatch(norm)) return false;
         if (BuiltInKeys.Contains(FuzzyPhrase.Key(norm))) return false;
-        if (state == ListeningState.Standby) return true;
 
         if (CommandCanonicalizer.IsExactCommand(norm))
         {
@@ -80,21 +85,11 @@ public static class CommandRescorer
         return true;
     }
 
-    /// <summary>The phrases that sound closest to the transcript (both languages), plus the wake phrases in standby.</summary>
-    public static List<(string Text, string Lang)> Preselect(string text, ListeningState state, AppConfig config, int k = 8)
+    /// <summary>The phrases that sound closest to the transcript (both languages).</summary>
+    public static List<(string Text, string Lang)> Preselect(string text, AppConfig config, int k = 8)
     {
-        string key = FuzzyPhrase.Key(NativeOsController.NormalizeText(text ?? ""));
+        string key = FuzzyPhrase.Key(SpeechText.Normalize(text ?? ""));
         IEnumerable<(string Text, string Lang)> pool = BuiltInPhrases;
-        if (state == ListeningState.Standby)
-        {
-            var wake = new List<(string, string)> { ("Zbudi se.", "sl"), ("Wake up.", "en"), ("Hey pilot.", "en") };
-            foreach (var w in config.WakePhrases ?? new List<string>())
-            {
-                string? lang = GuessLang(w);
-                if (lang != null) wake.Add((w, lang));
-            }
-            return wake.DistinctBy(w => FuzzyPhrase.Key(w.Item1)).ToList();
-        }
         foreach (var s in config.StandbyPhrases ?? new List<string>())
         {
             string? lang = GuessLang(s);
@@ -121,23 +116,26 @@ public static class CommandRescorer
         double second = scores.Ranked.Count > 1 ? scores.Ranked[1].Score : double.NegativeInfinity;
         double gapToTranscript = scores.TranscriptScore - best.Score;
         double lead = best.Score - second;
-        double maxGap = textFieldFocused ? 0.5 : 0.95;
-        double minLead = textFieldFocused ? 1.0 : 0.6;
         reason = $"best \"{best.Text}\" {best.Score:0.00}, transcript {scores.TranscriptScore:0.00}, runner-up {second:0.00}, {scores.Ms}ms";
-        if (best.Score < -2.2) return null;
-        if (gapToTranscript > maxGap) return null;
-        if (lead < minLead) return null;
-        return best.Text;
+
+        // Measured with tests/VoxPilot.Tests/VoiceEval.cs: ordinary talk stays below -2.3 and far behind its transcript.
+        // While typing, only near certainty counts.
+        bool accept = textFieldFocused
+            ? best.Score >= -2.2 && gapToTranscript <= 0.5 && lead >= 1.0
+            : best.Score >= -2.2 && gapToTranscript <= 0.95 && lead >= 0.6
+              || best.Score >= -3.0 && gapToTranscript <= 1.2 && lead >= 1.0
+              || best.Score >= -3.0 && gapToTranscript <= 1.6 && lead >= 1.85;
+        return accept ? best.Text : null;
     }
 
     /// <summary>Full second-opinion step; returns the text to act on (the original when nothing better fits).</summary>
-    public static async Task<string> ImproveAsync(LocalWhisperClient client, string text, ListeningState state, AppConfig config,
+    public static async Task<string> ImproveAsync(SpeechWorkerClient client, string text, AppConfig config,
         bool textFieldFocused, Func<string, bool>? payloadResolves = null)
     {
-        if (!ShouldRescore(text, state, textFieldFocused, payloadResolves)) return text;
+        if (!ShouldRescore(text, textFieldFocused, payloadResolves)) return text;
         try
         {
-            var cands = Preselect(text, state, config);
+            var cands = Preselect(text, config);
             var scores = await client.ScoreCandidatesAsync(cands);
             string? pick = Decide(scores, textFieldFocused, out string reason);
             RecognitionLog.Write($"  rescore: {(pick != null ? $"\"{text}\" → \"{pick}\"" : "kept transcript")} ({reason})");
@@ -154,7 +152,7 @@ public static class CommandRescorer
     {
         string p = (phrase ?? "").ToLowerInvariant();
         if (p.Length == 0) return null;
-        if (p.IndexOfAny(new[] { 'č', 'š', 'ž' }) >= 0 || p.Contains("zbudi") || p.Contains("pojdi") || p.Contains("spat")) return "sl";
+        if (p.IndexOfAny(new[] { 'č', 'š', 'ž' }) >= 0 || p.Contains("pojdi") || p.Contains("spat")) return "sl";
         if (p.All(c => c < 128)) return "en";
         return null;
     }

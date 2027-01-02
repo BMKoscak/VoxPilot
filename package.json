@@ -1,20 +1,24 @@
 {
-  "name": "voxpilot-windows",
-  "version": "3.3.0",
-  "description": "Native .NET 9 WPF Windows Voice Access Top-Bar Desktop App with Local Whisper AI & Custom Talkback",
+  "name": "voxpilot",
+  "version": "4.0.0",
+  "private": true,
+  "description": "Speech worker of VoxPilot: local Whisper, Parakeet and Kokoro models for voice control on Windows",
+  "license": "MIT",
   "type": "module",
-  "main": "src/whisper-worker.js",
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
-    "build": "dotnet build desktop/VoxPilot.Desktop.csproj -c Release",
-    "start": "cmd /c Launch-VoxPilot.bat",
-    "test:worker": "node scripts/test-worker.js"
+    "test": "node --test tests/worker/*.test.js",
+    "eval": "node scripts/eval-voice.js"
   },
   "dependencies": {
-    "@huggingface/transformers": "^3.4.0",
-    "kokoro-js": "^1.2.1",
-    "msedge-tts": "^2.1.1"
+    "@huggingface/transformers": "3.8.1",
+    "kokoro-js": "1.2.1",
+    "msedge-tts": "2.1.1",
+    "onnxruntime-node": "1.21.0"
   },
   "devDependencies": {
-    "mpg123-decoder": "^1.0.3"
+    "sherpa-onnx-node": "1.13.8"
   }
 }
