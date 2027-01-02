@@ -4,6 +4,7 @@ import ort from 'onnxruntime-node';
 import { MODELS_DIR } from './paths.js';
 import { downloadFile } from './download.js';
 import { nemoFeatures } from './mel.js';
+import { sessionOptions } from './session.js';
 
 const REPO = 'https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/resolve/main';
 const FOLDER = path.join(MODELS_DIR, 'parakeet-tdt-0.6b-v3');
@@ -34,7 +35,7 @@ export class Parakeet {
     }
     onStatus('loading', 100);
 
-    const options = { executionProviders: ['cpu'], intraOpNumThreads: threads, interOpNumThreads: 1, graphOptimizationLevel: 'all' };
+    const options = { executionProviders: ['cpu'], ...sessionOptions(threads), graphOptimizationLevel: 'all' };
     const model = new Parakeet();
     model.#vocab = parseVocabulary(await fs.readFile(path.join(FOLDER, 'vocab.txt'), 'utf8'));
     model.#blank = model.#vocab.indexOf('<blk>');

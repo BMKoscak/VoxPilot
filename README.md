@@ -80,7 +80,7 @@ Every command works in English and Slovenian. VoxPilot hears which one you speak
 > [!NOTE]
 > The installer is not code-signed yet, so Windows SmartScreen may show "Windows protected your PC". Choose **More info**, then **Run anyway**. To check the download first, compare it with the SHA-256 file on the [release page](https://github.com/BMKoscak/VoxPilot/releases/latest).
 
-**Needs:** Windows 10 (1809 or newer) or Windows 11, 64-bit Intel or AMD, 4 GB of RAM (8 GB is better), about 1 GB of disk space.<br>
+**Needs:** Windows 10 (1809 or newer) or Windows 11, 64-bit Intel or AMD, 4 GB of RAM (8 GB is better), about 450 MB of disk space.<br>
 **Updating from version 3?** Run the new installer. Your nicknames, macros and settings are kept.
 
 ## Made for laptops
@@ -102,7 +102,7 @@ Version 4 was rebuilt around what goes wrong on laptops.
 |:--|--:|:--|
 | Whisper Tiny | 41 MB | English on old laptops |
 | **Whisper Base** (included) | 77 MB | The default, English and Slovenian |
-| Whisper Small | 249 MB | Better accuracy on a faster processor |
+| Whisper Small | 250 MB | Better accuracy on a faster processor |
 | NVIDIA Parakeet v3 | 670 MB | Longer dictation with punctuation in 25 European languages, needs 12 GB of RAM |
 
 <!-- measurements -->

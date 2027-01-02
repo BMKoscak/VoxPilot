@@ -2,6 +2,7 @@ import { pipeline, LogitsProcessor, Tensor, cat } from '@huggingface/transformer
 import './paths.js';
 import { preprocessPcm16k } from './audio.js';
 import { openingSimilarity } from './phonetic.js';
+import { sessionOptions } from './session.js';
 
 export const WHISPER_MODELS = {
   'whisper-tiny': 'Xenova/whisper-tiny',
@@ -44,7 +45,7 @@ export class Whisper {
     if (!repo) throw new Error(`Unknown speech model "${modelId}".`);
     const create = (options) => pipeline('automatic-speech-recognition', repo, {
       dtype: 'q8',
-      session_options: { intraOpNumThreads: threads, interOpNumThreads: 1 },
+      session_options: sessionOptions(threads),
       ...options,
     });
     onStatus('loading', 0);
@@ -202,7 +203,7 @@ export class Whisper {
 
   /** @param {boolean} whole also score the end of the text, i.e. that nothing follows the phrase */
   async #score(encoder, items, whole = true) {
-    const HEAD = 4, BATCH = 8;
+    const HEAD = 4, BATCH = 3; // every phrase in a batch needs its own copy of the audio, about 40 MB
     const sequences = items.map((it) => [
       this.#ids.start, Number(this.#ids.languages[`<|${it.lang}|>`]), this.#ids.transcribe, this.#ids.noTimestamps,
       ...this.#tokens(it.text), this.#ids.eos,
