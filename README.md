@@ -112,9 +112,9 @@ Measured with synthetic voices over simulated fan noise, including fast speech a
 | | Result |
 |:--|:--|
 | Hears "Hey Pilot" or "Zbudi se" | about 9 times out of 10 |
-| Wakes up by mistake | 8 of 200 ordinary sentences, mostly look-alikes such as "Zgodi se" |
-| English commands do the right thing | 99% (142 of 144) |
-| Slovenian commands do the right thing | 91% (87 of 96) |
+| Wakes up by mistake | 7 or 8 of 200 ordinary sentences, mostly look-alikes such as "Zgodi se" |
+| English commands do the right thing | 92 to 99% in two test rounds |
+| Slovenian commands do the right thing | 91 to 95% in two test rounds |
 | Time to understand a short command | about 0.7 s on two processor cores |
 
 These are tests, not promises. There is only one free Slovenian test voice, the corrections were tuned with it, and real rooms and microphones differ. You can [repeat the test](#for-developers).
